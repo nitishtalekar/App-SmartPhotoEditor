@@ -1,0 +1,7 @@
+<resources>
+    <color name="launcher_background">#181818</color>
+    <color name="window_background">#F4F4F4</color>
+    <style name="Theme.PhotoEditor" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
+</resources>
