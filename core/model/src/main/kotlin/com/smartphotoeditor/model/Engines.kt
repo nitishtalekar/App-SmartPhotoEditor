@@ -1,14 +1,24 @@
 package com.smartphotoeditor.model
 
 /*
- * Extension points for later versions. V1 has no implementations and no UI for them.
+ * Engine contracts. Analysis (V2) is implemented in core:analysis; recommendation is a later
+ * version and has no implementation or UI yet.
  *
- * The contract: an engine reads pixels, never writes them. It can only propose an EditState,
- * which the editor commits to history like any manual change, so it stays visible and undoable.
+ * An engine reads pixels, never writes them. It can only propose an EditState, which the editor
+ * commits to history like any manual change, so it stays visible and undoable.
  */
 
-/** A small upright sRGB copy of the photo, as ARGB ints. */
-class AnalysisImage(val width: Int, val height: Int, val argb: IntArray)
+/**
+ * The upright original as ARGB ints in sRGB, long edge at most 4096. [sourceWidth] and
+ * [sourceHeight] are the full upright dimensions.
+ */
+class AnalysisImage(
+    val width: Int,
+    val height: Int,
+    val argb: IntArray,
+    val sourceWidth: Int = width,
+    val sourceHeight: Int = height,
+)
 
 fun interface ImageAnalyzer<R> {
     suspend fun analyze(image: AnalysisImage): R

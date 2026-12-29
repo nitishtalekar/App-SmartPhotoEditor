@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.dp
 
 /** Original line icons on a 24 grid with one stroke weight; no icon library needed. */
 object AppIcons {
+    val Analyze = icon("Analyze", "M4,20H20 M6,20V13 M10,20V5 M14,20V10 M18,20V15")
     val Back = icon("Back", "M19,12H5 M11,6l-6,6l6,6")
     val Undo = icon("Undo", "M9,8H15a5,5 0,0 1,0 10H9 M9,4L5,8l4,4")
     val Redo = icon("Redo", "M15,8H9a5,5 0,0 0,0 10H15 M15,4l4,4l-4,4")

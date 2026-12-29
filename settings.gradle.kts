@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "SmartPhotoEditor"
-include(":app", ":core:model", ":core:imaging", ":core:render", ":core:export", ":core:data")
+include(":app", ":core:model", ":core:imaging", ":core:render", ":core:export", ":core:data", ":core:analysis")

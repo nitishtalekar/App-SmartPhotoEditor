@@ -4,11 +4,15 @@ A native Android editor for photographs you take yourself. It runs entirely on t
 
 ## Product vision
 
-Turn your own photographs into professionally edited ones. Later versions will analyse a photo,
-suggest corrections, generate adaptive colour grades and learn your preferences. V1 is the
-editing foundation those features will stand on, so rendering quality and architecture come first.
+Turn your own photographs into professionally edited ones. V1 built the editor, V2 adds analysis
+that describes a photo. Later versions will suggest corrections, generate adaptive colour grades and
+learn your preferences.
 
-## Current implementation (V1)
+## Current implementation (V2)
+
+- **Analyze (new):** a plain-language description of the photo, things worth checking with how sure
+  the app is, histograms, dominant colours, and exposure, contrast, colour, detail and noise
+  measurements. It reads the original and changes nothing.
 
 - **Library:** import JPEG/PNG (photo picker or file browser), resume, rename, delete.
 - **Light:** exposure, brightness, contrast, highlights, shadows, whites, blacks.
@@ -23,7 +27,7 @@ editing foundation those features will stand on, so rendering quality and archit
   policy, save to `Pictures/SmartPhotoEditor`, share sheet.
 - **Settings:** light / dark / system theme, export defaults, licences.
 
-No AI, recommendations or automatic grading. No internet permission, accounts, ads or tracking.
+No AI, recommendations, automatic corrections or grading. No internet permission, accounts, ads or tracking.
 
 ## Prerequisites
 
@@ -38,12 +42,22 @@ libraries; the app itself never uses the network.
 ## Build, test, install
 
 ```bash
-./gradlew assembleDebug                # APK: app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleDebug                # one APK per processor type, see below
 ./gradlew :core:model:test             # JVM tests
-./gradlew connectedDebugAndroidTest    # shader, export and persistence tests (device needed)
+./gradlew connectedDebugAndroidTest    # shader, analysis, export and persistence tests (device needed)
 ./gradlew lintDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
 ```
+
+APKs are written to `app/build/outputs/apk/debug/`:
+
+| APK | For |
+|---|---|
+| `app-arm64-v8a-debug.apk` | almost every current phone |
+| `app-armeabi-v7a-debug.apk` | old 32-bit phones |
+| `app-x86_64-debug.apk` | emulators on a PC |
+
+They are split because OpenCV's native library would otherwise make one very large file.
 
 Without adb: copy the APK to the phone, open it, and allow installs from that source. The debug
 APK is signed with the local debug key; a release build needs your own signing key.
@@ -70,6 +84,7 @@ binary at run time. `ui-ux-pro-max` was not installed (web-oriented and script-d
 app            Compose UI, ViewModels, manual dependency wiring (AppContainer)
 core/model     Pure Kotlin: EditState, history, geometry, curves, tone base, engine interfaces
 core/imaging   Import, decoding, colour space, EXIF orientation and metadata
+core/analysis  OpenCV measurements and the per-project analysis cache
 core/render    OpenGL ES 3.0 pipeline, preview engine, tiled offline renderer
 core/export    Encoding, metadata policy, saving to the gallery
 core/data      Room (projects) and DataStore (preferences)
@@ -84,8 +99,8 @@ Dependencies point inward to `core/model`. `core/model` has no Android dependenc
 2. **One edit description.** `EditState` is the only thing that changes an image. It is
    serialised to JSON in Room. Adjustments are stored by enum name, so renaming one needs a
    migration. Absent entries mean neutral.
-3. **OpenGL ES 3.0, no OpenCV, no AGSL.** AGSL needs API 33. OpenCV would add a large native
-   dependency for filters that fit in a few shaders.
+3. **OpenGL ES 3.0 for rendering, no AGSL** (it needs API 33). OpenCV is used only to measure in
+   `core/analysis`; it must not become a second rendering path.
 4. **Offscreen EGL plus `TextureView`,** not `GLSurfaceView`: preview and export share context
    code, and the surface composes normally with Compose. Zoom and pan only redraw processed
    textures.
@@ -124,6 +139,78 @@ Clarity and the highlight/shadow masks come from one 512 px blurred luminance ma
 grain are positioned relative to the output frame. Tests check that tiled, whole-image and
 preview-path renders agree within 2 levels out of 255 at the same size.
 
+## Image analysis
+
+```
+original ─► upright decode (≤4096) ─► area downscale to 2048 ─► detail: sharpness, noise, texture
+                                             └─► 1024 ─► tone and colour statistics
+                                      Measurements ─► ProfileInterpreter ─► ImageProfile
+                                                                              │
+                                        ProfileNarrator (words) ─► Analyze panel
+```
+
+| Piece | Where | Role |
+|---|---|---|
+| `ImageProfile` | `core/model/analysis` | Reusable, serialisable result: measurements, characteristics, possible issues, each inference with a confidence and its evidence |
+| `ProfileInterpreter` | `core/model/analysis` | All thresholds and judgements; pure Kotlin |
+| `ProfileNarrator` | `core/model/analysis` | All user-facing wording |
+| `OpenCvImageAnalyzer` | `core/analysis` | `ImageAnalyzer<ImageProfile>`; runs on a background dispatcher |
+| `AnalysisRepository` | `core/analysis` | One analysis at a time; caches `analysis.json` in the project folder |
+
+Analysis starts the first time the Analyze panel is opened. The cache is reused until the original
+file or `ImageProfile.VERSION` changes. **Raise `VERSION` whenever an algorithm or threshold
+changes.** Deleting a project deletes its cache.
+
+Later engines should read `ImageProfile` rather than the narrator's text, and treat findings as
+hints with a confidence, not facts.
+
+### Measurements
+
+Levels are on the encoded sRGB scale; the app shows them as 0–100.
+
+| Group | Measurement | Method |
+|---|---|---|
+| Lighting | Luminance and RGB histograms, mean, median, percentiles | 256 bins, Rec. 709 luminance |
+| | Tonal zones | Shares in blacks, shadows, midtones, highlights, whites |
+| | Clipping | Luminance ≤ 2 or ≥ 253 out of 255 |
+| | Black and white point | 0.5th and 99.5th percentiles |
+| | Dynamic range | Stops between those points in linear light: the range used by the file, not the scene's |
+| | Global contrast | Standard deviation, and 95th minus 5th percentile |
+| | Local contrast | Median standard deviation of 32 px blocks |
+| | Centre and surround | Median of the middle half of the frame and of the rest |
+| Colour | Saturation distribution | HSV saturation of pixels that are not near black |
+| | Chroma, colour balance | CIE Lab means; linear red and blue relative to green |
+| | Light colour | Gray-world, gray-edge (van de Weijer) and brightest-pixels estimates |
+| | Colour temperature | McCamy's formula on the gray-edge estimate; omitted far from daylight hues |
+| | Channel clipping | Share of pixels at 0–1 or 254–255 per channel |
+| | Selective colour | Area, saturation and brightness in the eight mixer bands |
+| | Dominant colours | k-means in Lab (6 clusters, fixed seed, similar clusters merged) |
+| Detail | Blur and sharpness | Edge width from the gradient ratio after re-blurring (Zhuo and Sim) at Canny edges |
+| | Laplacian variance | Recorded for reference; depends heavily on content |
+| | Noise | Immerkær's operator on the smoothest fifth of 16 px blocks, brightness and colour |
+| | Texture, local detail | Shares of smooth and textured blocks; gradient mean on a 6×4 grid |
+| | Haze cue | Mean dark channel (He et al.) |
+
+Sharpness and noise depend on resolution, so they are always measured with the long edge at 2048
+(smaller photos are not enlarged). Values from photos of very different sizes are therefore
+comparable only above that size.
+
+### Characteristics and issues
+
+*Characteristics* describe a look and are not faults: low light, flat light, high contrast,
+possibly backlit, warm, cool, monochrome, muted, vivid. *Issues* are things that may be unintended:
+clipped highlights, shadows or colour channels, possibly too dark or bright, narrow tonal range,
+colour cast, soft detail, noise, haze. Confidence is shown as Likely (≥ 70%), Possible (≥ 45%) or
+Uncertain.
+
+Deliberate restraint:
+
+- A dark photo is called possibly underexposed only if nothing in it is bright either.
+- A warm photo is not assumed to be wrongly balanced. A cast needs the light estimates to agree and
+  never rates above 70%.
+- Backlighting is inferred from position alone and never rates above 60%; haze never above 50%.
+- No scene or subject recognition. Nothing claims to know what is in the picture.
+
 ## Editing parameters
 
 All are 0 when neutral. Range is −100…100 unless stated.
@@ -152,10 +239,13 @@ All are 0 when neutral. Range is −100…100 unless stated.
 
 ## Extending
 
-`core/model/Engines.kt` defines `ImageAnalyzer` and `RecommendationEngine`. An engine reads an
-`AnalysisImage` (from `PhotoSource.decodeUpright`) and returns `EditProposal`s. Apply one with
-`EditorViewModel.apply(proposal.apply)`, which makes it an ordinary undoable edit that the manual
-controls show and can change. Nothing implements these interfaces yet.
+`core/model/Engines.kt` defines `ImageAnalyzer` (implemented by `OpenCvImageAnalyzer`) and
+`RecommendationEngine` (not implemented). A recommendation engine would take an `ImageProfile` and
+return `EditProposal`s. Applying one with `EditorViewModel.apply(proposal.apply)` makes it an
+ordinary undoable edit that the manual controls show and can change.
+
+A new measurement needs: a field in `ImageProfile.kt`, its computation in `core/analysis`, a test on
+a synthetic image, and a higher `ImageProfile.VERSION`.
 
 A new adjustment needs: an `Adjustment` entry, a uniform in `EditRenderer`, its maths in
 `Shaders`, and a test in `RenderTest`. The UI control appears from the enum.
@@ -168,15 +258,31 @@ A new adjustment needs: an `Adjustment` entry, a uniform in `EditRenderer`, its 
 | Kotlin stdlib, kotlinx coroutines and serialization | Apache 2.0 | yes |
 | Okio, Guava ListenableFuture, JetBrains annotations, JSpecify | Apache 2.0 | yes |
 | Protocol Buffers (inside DataStore) | BSD 3-Clause | yes |
+| OpenCV 4.14.0 (`org.opencv:opencv`), with FlatBuffers, ADE, oneTBB, cpufeatures, KleidiCV | Apache 2.0 | yes |
+| Inside OpenCV: libjpeg-turbo, libpng, libtiff, libwebp, OpenJPEG, OpenEXR, Protocol Buffers, ITT API, Carotene | BSD, IJG, libpng, libtiff licences | yes |
+| Intel IPP, inside the x86_64 OpenCV library only | Intel Simplified Software License | emulator APK only |
+| LLVM C++ runtime (`libc++_shared`) | Apache 2.0 with LLVM exceptions | yes |
 | JUnit 4 | EPL 1.0 | tests only |
 | AndroidX Test | Apache 2.0 | tests only |
 
-All allow commercial use and redistribution; the required texts ship in
+All are free and allow commercial use and redistribution. Intel IPP is the one component that is not
+open source: it is redistributable in binary form only, without modification or reverse engineering,
+and the ARM APKs for phones do not contain it. the required texts ship in
 `app/src/main/assets/licenses.txt`. Icons are original vectors in this repository. There are no
 bundled fonts, images or LUTs.
 
 ## Known limitations
 
+- Analysis thresholds are engineering judgements, checked on synthetic images and a handful of
+  sample photos. They have not been calibrated against camera photos or people's opinions.
+- Analysis describes the original, not the edited result.
+- Statistics cannot tell intent: a sunset can read as a cast, smooth subjects as soft, fine texture
+  as noise, a pale scene as hazy, and a dark object against a pale wall as backlight.
+- Noise is hard to measure when a photo has no smooth area. Heavy JPEG compression or phone
+  denoising can hide noise or soften detail.
+- Motion blur and missed focus are not told apart.
+- A few sharp regions are enough to call a photo sharp, so a missed subject with a crisp
+  background is not flagged.
 - Tested on an API 35 emulator only. Not yet run on a physical phone, on API 26–28 (including
   the legacy save-to-gallery path), with TalkBack, or with real camera and wide-gamut photos.
   Performance on real GPUs is unmeasured.
@@ -198,8 +304,8 @@ bundled fonts, images or LUTs.
 
 | Version | Scope |
 |---|---|
-| **V1** | Core photo editor (this) |
-| V2 | Image analysis engine |
+| V1 | Core photo editor |
+| **V2** | Image analysis engine (this) |
 | V3 | Intelligent recommendations and automatic enhancement |
 | V4 | Professional adaptive colour grading |
 | V5 | On-device semantic image understanding and selective editing |

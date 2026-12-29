@@ -12,14 +12,23 @@ android {
         applicationId = "com.smartphotoeditor"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "2.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+        }
+    }
+
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            isUniversalApk = false
         }
     }
 
@@ -41,6 +50,7 @@ dependencies {
     implementation(project(":core:render"))
     implementation(project(":core:export"))
     implementation(project(":core:data"))
+    implementation(project(":core:analysis"))
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

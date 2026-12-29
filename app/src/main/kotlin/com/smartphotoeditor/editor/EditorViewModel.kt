@@ -8,6 +8,7 @@ import com.smartphotoeditor.imaging.PhotoSource
 import com.smartphotoeditor.model.EditHistory
 import com.smartphotoeditor.model.EditState
 import com.smartphotoeditor.model.PixelSize
+import com.smartphotoeditor.model.analysis.ImageProfile
 import com.smartphotoeditor.render.PreviewEngine
 import com.smartphotoeditor.render.PreviewImage
 import java.io.IOException
@@ -20,7 +21,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 enum class Tool(val label: String) {
-    CROP("Crop"), LIGHT("Light"), COLOR("Color"), EFFECTS("Effects"), DETAIL("Detail"), CURVE("Curve"), MIX("Mix")
+    ANALYZE("Analyze"), CROP("Crop"), LIGHT("Light"), COLOR("Color"), EFFECTS("Effects"), DETAIL("Detail"), CURVE("Curve"), MIX("Mix")
+}
+
+sealed interface AnalysisState {
+    data object Idle : AnalysisState
+    data object Running : AnalysisState
+    data class Ready(val profile: ImageProfile) : AnalysisState
+    data class Failed(val message: String) : AnalysisState
 }
 
 data class EditorUiState(
@@ -40,6 +48,8 @@ class EditorViewModel(private val projectId: String, private val app: AppContain
     private val _state = MutableStateFlow(EditorUiState())
     val state: StateFlow<EditorUiState> = _state.asStateFlow()
     val engine = PreviewEngine()
+    private val _analysis = MutableStateFlow<AnalysisState>(AnalysisState.Idle)
+    val analysis: StateFlow<AnalysisState> = _analysis.asStateFlow()
     private var proxy: PreviewImage? = null
 
     init {
@@ -72,6 +82,23 @@ class EditorViewModel(private val projectId: String, private val app: AppContain
     }
 
     private fun fail(message: String) = _state.update { it.copy(loading = false, loadError = message) }
+
+    /** Analyses the original once it is first asked for; safe to call repeatedly, and to retry. */
+    fun analyze() {
+        val original = _state.value.project?.original ?: return
+        val current = _analysis.value
+        if (current is AnalysisState.Running || current is AnalysisState.Ready) return
+        _analysis.value = AnalysisState.Running
+        viewModelScope.launch {
+            _analysis.value = try {
+                AnalysisState.Ready(app.analysis.profile(original))
+            } catch (e: IOException) {
+                AnalysisState.Failed(e.message ?: "This photo could not be analyzed.")
+            } catch (e: OutOfMemoryError) {
+                AnalysisState.Failed("Not enough memory to analyze this photo.")
+            }
+        }
+    }
 
     /** Shows [change] without recording it, for use while a gesture is in progress. */
     fun preview(change: (EditState) -> EditState) = _state.update { it.copy(draft = change(it.edit)) }

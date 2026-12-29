@@ -1,6 +1,7 @@
 package com.smartphotoeditor.editor
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +52,7 @@ import com.smartphotoeditor.ui.Space
 fun EditorScreen(model: EditorViewModel, export: ExportViewModel, onBack: () -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     val renderError by model.engine.error.collectAsStateWithLifecycle()
+    val analysis by model.analysis.collectAsStateWithLifecycle()
     var tool by rememberSaveable { mutableStateOf(Tool.LIGHT) }
     var split by rememberSaveable { mutableStateOf(false) }
     var exporting by rememberSaveable { mutableStateOf(false) }
@@ -77,6 +80,7 @@ fun EditorScreen(model: EditorViewModel, export: ExportViewModel, onBack: () -> 
             upright != null -> BoxWithConstraints(Modifier.fillMaxSize()) {
                 val landscape = maxWidth > maxHeight
                 val curveHeight = (maxHeight * if (landscape) 0.55f else 0.28f).coerceIn(160.dp, 280.dp)
+                val analysisHeight = maxHeight * 0.48f
 
                 val preview: @Composable (Modifier) -> Unit = { modifier ->
                     Box(modifier) {
@@ -109,6 +113,16 @@ fun EditorScreen(model: EditorViewModel, export: ExportViewModel, onBack: () -> 
                         Box(panel) {
                             val edit = state.edit
                             when (tool) {
+                                Tool.ANALYZE -> {
+                                    LaunchedEffect(Unit) { model.analyze() }
+                                    // Landscape scrolls the whole panel already.
+                                    AnalysisPanel(
+                                        analysis,
+                                        onRetry = model::analyze,
+                                        modifier = if (landscape) Modifier else
+                                            Modifier.height(analysisHeight).verticalScroll(rememberScrollState()),
+                                    )
+                                }
                                 Tool.LIGHT -> AdjustmentPanel(AdjustmentCategory.LIGHT, edit, model)
                                 Tool.COLOR -> AdjustmentPanel(AdjustmentCategory.COLOR, edit, model)
                                 Tool.EFFECTS -> AdjustmentPanel(AdjustmentCategory.EFFECTS, edit, model)
@@ -125,7 +139,7 @@ fun EditorScreen(model: EditorViewModel, export: ExportViewModel, onBack: () -> 
                 if (landscape) {
                     Row(Modifier.fillMaxSize()) {
                         preview(Modifier.weight(1f).fillMaxHeight())
-                        controls(Modifier.width(380.dp).fillMaxHeight())
+                        controls(Modifier.width(400.dp).fillMaxHeight())
                     }
                 } else {
                     Column(Modifier.fillMaxSize()) {
@@ -192,33 +206,38 @@ private fun TopBar(
 
 @Composable
 private fun ToolBar(selected: Tool, onSelect: (Tool) -> Unit) {
-    Row(Modifier.fillMaxWidth().height(64.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-        Tool.entries.forEach { tool ->
-            val color =
-                if (tool == selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-            Column(
-                Modifier.weight(1f).fillMaxHeight().selectable(tool == selected, role = Role.Tab) { onSelect(tool) },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Box(
-                    Modifier.background(
-                        if (tool == selected) MaterialTheme.colorScheme.surfaceContainerHighest else androidx.compose.ui.graphics.Color.Transparent,
-                        MaterialTheme.shapes.large,
-                    ).padding(horizontal = 12.dp, vertical = 4.dp),
+    BoxWithConstraints(Modifier.fillMaxWidth().height(64.dp)) {
+        // Equal shares; on narrow screens the bar scrolls rather than squeezing touch targets.
+        val itemWidth = (maxWidth / Tool.entries.size).coerceAtLeast(48.dp)
+        Row(Modifier.fillMaxSize().horizontalScroll(rememberScrollState())) {
+            Tool.entries.forEach { tool ->
+                val color =
+                    if (tool == selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                Column(
+                    Modifier.width(itemWidth).fillMaxHeight().selectable(tool == selected, role = Role.Tab) { onSelect(tool) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                 ) {
-                    val icon = when (tool) {
-                        Tool.CROP -> AppIcons.Crop
-                        Tool.LIGHT -> AppIcons.Light
-                        Tool.COLOR -> AppIcons.Color
-                        Tool.EFFECTS -> AppIcons.Effects
-                        Tool.DETAIL -> AppIcons.Detail
-                        Tool.CURVE -> AppIcons.Curve
-                        Tool.MIX -> AppIcons.Mix
+                    Box(
+                        Modifier.background(
+                            if (tool == selected) MaterialTheme.colorScheme.surfaceContainerHighest else androidx.compose.ui.graphics.Color.Transparent,
+                            MaterialTheme.shapes.large,
+                        ).padding(horizontal = 12.dp, vertical = 4.dp),
+                    ) {
+                        val icon = when (tool) {
+                            Tool.ANALYZE -> AppIcons.Analyze
+                            Tool.CROP -> AppIcons.Crop
+                            Tool.LIGHT -> AppIcons.Light
+                            Tool.COLOR -> AppIcons.Color
+                            Tool.EFFECTS -> AppIcons.Effects
+                            Tool.DETAIL -> AppIcons.Detail
+                            Tool.CURVE -> AppIcons.Curve
+                            Tool.MIX -> AppIcons.Mix
+                        }
+                        Icon(icon, null, Modifier.size(22.dp), tint = color)
                     }
-                    Icon(icon, null, Modifier.size(22.dp), tint = color)
+                    Text(tool.label, style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1)
                 }
-                Text(tool.label, style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1)
             }
         }
     }
