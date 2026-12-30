@@ -22,9 +22,10 @@ fun interface CandidateRenderer {
 data class Suggestions(val plans: List<Plan>, val finished: Boolean, val candidates: Int)
 
 /**
- * Finds corrections by trying them. For each [RecommendationKind] in turn it renders several
- * strengths on top of what has already been accepted, scores the pictures, refines around the
- * best, and keeps it only if it clearly helps the problem that kind addresses. Running in order
+ * Finds corrections by trying them. For each [RecommendationKind] in turn it searches the control's
+ * whole range on top of what has already been accepted, narrowing in on the value whose rendered
+ * picture scores best, and keeps it only if it clearly helps the problem that kind addresses.
+ * Running in order
  * means each step sees the effect of the ones before it.
  */
 class AdaptiveRecommender(private val renderer: CandidateRenderer) : RecommendationEngine<ImageProfile> {
@@ -38,20 +39,14 @@ class AdaptiveRecommender(private val renderer: CandidateRenderer) : Recommendat
             hsl.mapValues { (_, s) -> HslShift(s.hue * factor, (s.saturation * factor).roundToInt().toFloat(), s.luminance * factor) },
         )
 
-        val isEmpty get() = adjustments.isEmpty() && hsl.isEmpty()
-
-        /** No single suggestion moves a control further than a careful editor usually would. */
-        fun limited(reach: Float) = Change(
-            adjustments.mapValues { (a, v) ->
-                val limit = a.coerce(LIMITS.getValue(a) * reach)
-                v.coerceIn(-limit, limit)
-            },
-            hsl,
-        )
+        operator fun plus(other: Change) = Change(adjustments + other.adjustments, hsl + other.hsl)
 
         fun on(state: EditState): EditState =
             Composer.add(state, Recommendation(RecommendationKind.EXPOSURE, "", "", "", adjustments, hsl, 0f), 1f)
     }
+
+    /** A change and how the picture scores with it. */
+    private class Trial(val change: Change, val cost: Float, val stats: RenderStats)
 
     private val cache = HashMap<EditState, RenderStats>()
     private var rendered = 0
@@ -94,28 +89,12 @@ class AdaptiveRecommender(private val renderer: CandidateRenderer) : Recommendat
             val problem = primary.sumOf { scorer.penalty(it, before).toDouble() }.toFloat()
             if (problem < MIN_PROBLEM) continue
 
-            val coarse = candidates(kind, before, intent).map { it.scaled(style.reach).limited(style.reach) }.filterNot { it.isEmpty }
-            var best: Change? = null
-            var bestCost = scorer.cost(before, state)
-            var bestStats = before
-            suspend fun consider(change: Change) {
-                val edit = change.on(state)
-                if (edit == state) return
-                val result = stats(edit)
-                val cost = scorer.cost(result, edit)
-                if (cost < bestCost) {
-                    best = change
-                    bestCost = cost
-                    bestStats = result
-                }
-            }
-            val originalCost = bestCost
-            coarse.forEach { consider(it) }
-            val found = best ?: continue
-            consider(found.scaled(0.75f))
-            consider(found.scaled(1.25f).limited(style.reach))
-            val chosen = best ?: continue
-
+            val originalCost = scorer.cost(before, state)
+            val found = solve(kind, state, Trial(Change(), originalCost, before), scorer, style, intent)
+            val chosen = found.change
+            if (chosen.adjustments.isEmpty() && chosen.hsl.isEmpty()) continue
+            val bestStats = found.stats
+            val bestCost = found.cost
             val remaining = primary.sumOf { scorer.penalty(it, bestStats).toDouble() }.toFloat()
             val solved = problem - remaining
             // A severe problem is worth improving even when the limits only allow part of the way.
@@ -123,6 +102,7 @@ class AdaptiveRecommender(private val renderer: CandidateRenderer) : Recommendat
             if (solved < needed || originalCost - bestCost < MIN_GAIN) continue
 
             val next = chosen.on(state)
+            if (next == state) continue
             items += describe(kind, delta(state, next), relevance(kind, intent, problem, solved), before, bestStats)
             state = next
         }
@@ -207,52 +187,108 @@ class AdaptiveRecommender(private val renderer: CandidateRenderer) : Recommendat
         return foliage || green > SUBJECT_HUE || share(HslBand.MAGENTA) > SUBJECT_HUE
     }
 
-    private fun candidates(kind: RecommendationKind, now: RenderStats, intent: Intent): List<Change> {
-        fun steps(adjustment: Adjustment, vararg values: Float) = values.map { Change(mapOf(adjustment to it)) }
+    /**
+     * The value of each control [kind] writes that scores best on this photo. [start] is the
+     * picture without any of them; it is returned when nothing improves on it.
+     */
+    private suspend fun solve(
+        kind: RecommendationKind, state: EditState, start: Trial, scorer: Scorer, style: Style, intent: Intent,
+    ): Trial {
+        suspend fun trial(change: Change): Trial {
+            val edit = change.on(state)
+            val result = stats(edit)
+            return Trial(change, scorer.cost(result, edit), result)
+        }
+
+        /** Searches one control from 0 toward each of [ends], keeping what [from] already holds. */
+        suspend fun slide(adjustment: Adjustment, from: Trial, vararg ends: Float): Trial {
+            val limit = adjustment.coerce(LIMITS.getValue(adjustment) * style.reach)
+            return search(from, ends.map { it * abs(limit) }) { value ->
+                val snapped = adjustment.coerce(value)
+                if (snapped == 0f) from else trial(from.change + Change(mapOf(adjustment to snapped)))
+            }
+        }
+
+        val both = floatArrayOf(-1f, 1f)
         return when (kind) {
-            RecommendationKind.EXPOSURE ->
-                steps(Adjustment.EXPOSURE, -0.7f, -0.45f, -0.3f, -0.15f, 0.15f, 0.3f, 0.5f, 0.8f, 1.2f)
-            RecommendationKind.WHITE_BALANCE ->
-                steps(Adjustment.TEMPERATURE, -28f, -20f, -12f, -6f, 6f, 12f, 20f, 28f)
-            RecommendationKind.COLOR_CAST -> steps(Adjustment.TINT, -14f, -9f, -5f, 5f, 9f, 14f)
-            RecommendationKind.HIGHLIGHTS -> steps(Adjustment.HIGHLIGHTS, -18f, -30f, -45f, -60f)
-            RecommendationKind.SHADOWS -> steps(Adjustment.SHADOWS, 12f, 22f, 34f, 48f)
-            RecommendationKind.LEVELS -> buildList {
-                for (white in floatArrayOf(0f, 10f, 22f, 36f)) {
-                    for (black in floatArrayOf(0f, -10f, -22f, -36f)) {
-                        add(Change(mapOf(Adjustment.WHITES to white, Adjustment.BLACKS to black)))
+            RecommendationKind.EXPOSURE -> slide(Adjustment.EXPOSURE, start, *both)
+            RecommendationKind.WHITE_BALANCE -> slide(Adjustment.TEMPERATURE, start, *both)
+            RecommendationKind.COLOR_CAST -> slide(Adjustment.TINT, start, *both)
+            RecommendationKind.HIGHLIGHTS -> slide(Adjustment.HIGHLIGHTS, start, -1f)
+            RecommendationKind.SHADOWS -> slide(Adjustment.SHADOWS, start, 1f)
+            // Each end of the range is found in turn, then the first is revisited.
+            RecommendationKind.LEVELS -> {
+                val white = slide(Adjustment.WHITES, start, 1f)
+                slide(Adjustment.BLACKS, white, -1f)
+            }
+            RecommendationKind.TONAL_BALANCE -> slide(Adjustment.BRIGHTNESS, start, *both)
+            RecommendationKind.CONTRAST -> slide(Adjustment.CONTRAST, start, *both)
+            RecommendationKind.VIBRANCE -> slide(Adjustment.VIBRANCE, start, 1f)
+            RecommendationKind.SATURATION -> slide(Adjustment.SATURATION, start, -1f)
+            RecommendationKind.CLARITY -> slide(Adjustment.CLARITY, start, 1f)
+            RecommendationKind.NOISE_REDUCTION -> slide(Adjustment.NOISE_REDUCTION, start, 1f)
+            RecommendationKind.SHARPENING -> slide(Adjustment.SHARPNESS, start, 1f)
+            // Every colour band gets its own amount.
+            RecommendationKind.COLOR_MIX -> {
+                var best = start
+                for ((band, direction) in mixBands(start.stats.image, intent)) {
+                    val from = best
+                    best = search(from, listOf(direction * MIX_LIMIT * style.reach)) { value ->
+                        val amount = value.roundToInt().toFloat()
+                        if (amount == 0f) from
+                        else trial(from.change + Change(hsl = mapOf(band to HslShift(saturation = amount))))
                     }
                 }
+                best
             }
-            RecommendationKind.TONAL_BALANCE -> steps(Adjustment.BRIGHTNESS, -16f, -8f, 8f, 16f)
-            RecommendationKind.CONTRAST -> steps(Adjustment.CONTRAST, -18f, -9f, 9f, 17f, 26f, 36f)
-            RecommendationKind.VIBRANCE -> steps(Adjustment.VIBRANCE, 8f, 14f, 21f, 28f)
-            RecommendationKind.SATURATION -> steps(Adjustment.SATURATION, -5f, -10f, -16f)
-            RecommendationKind.COLOR_MIX -> mixCandidates(now.image, intent)
-            RecommendationKind.CLARITY -> steps(Adjustment.CLARITY, 5f, 9f, 13f, 18f)
-            RecommendationKind.NOISE_REDUCTION -> steps(Adjustment.NOISE_REDUCTION, 18f, 32f, 48f, 66f)
-            RecommendationKind.SHARPENING -> steps(Adjustment.SHARPNESS, 10f, 18f, 27f, 36f)
-        }.map { if (it.adjustments.values.all { v -> v == 0f } && it.hsl.isEmpty()) Change() else it }
+        }
     }
 
-    /** Calms bands that are nearly pure and lifts pale sky or foliage, at three strengths. */
-    private fun mixCandidates(image: ImageStats, intent: Intent): List<Change> {
-        if (intent.monochrome) return emptyList()
-        fun direction(band: HslBand): Float {
-            val i = band.ordinal
-            if (image.bandFraction[i] < 0.06f) return 0f
-            val saturation = image.bandSaturation[i]
-            return when {
-                saturation > 0.8f -> -1f
-                (band == HslBand.GREEN || band == HslBand.AQUA || band == HslBand.BLUE) && saturation in 0.15f..0.45f -> 1f
-                else -> 0f
+    /**
+     * Looks along the way from 0 to each of [ends], then closes in around the best point with
+     * ever smaller steps.
+     */
+    private suspend fun search(start: Trial, ends: List<Float>, trial: suspend (Float) -> Trial): Trial {
+        var best = start
+        var at = 0f
+        var span = 0f
+        suspend fun consider(value: Float) {
+            val next = trial(value)
+            if (next.cost < best.cost) {
+                best = next
+                at = value
             }
         }
-        val directions = HslBand.entries.associateWith(::direction).filterValues { it != 0f }
-        if (directions.isEmpty()) return emptyList()
-        return floatArrayOf(8f, 14f, 22f).map { amount ->
-            Change(hsl = directions.mapValues { HslShift(saturation = it.value * amount) })
+        for (end in ends) {
+            for (share in PROBES) consider(end * share)
         }
+        if (best === start) return start
+        span = ends.maxOf { abs(it) } * PROBES.first() / 2
+        val low = minOf(0f, ends.min())
+        val high = maxOf(0f, ends.max())
+        repeat(REFINEMENTS) {
+            val centre = at
+            consider((centre - span).coerceIn(low, high))
+            consider((centre + span).coerceIn(low, high))
+            span /= 2
+        }
+        return best
+    }
+
+    /** Bands that are nearly pure, to be calmed (-1), and pale sky or foliage, to be lifted (+1). */
+    private fun mixBands(image: ImageStats, intent: Intent): List<Pair<HslBand, Float>> {
+        if (intent.monochrome) return emptyList()
+        return HslBand.entries.sortedByDescending { image.bandFraction[it.ordinal] }.mapNotNull { band ->
+            val i = band.ordinal
+            val saturation = image.bandSaturation[i]
+            when {
+                image.bandFraction[i] < 0.06f -> null
+                saturation > 0.8f -> band to -1f
+                (band == HslBand.GREEN || band == HslBand.AQUA || band == HslBand.BLUE) && saturation in 0.15f..0.45f ->
+                    band to 1f
+                else -> null
+            }
+        }.take(MIX_BANDS)
     }
 
     private fun relevance(kind: RecommendationKind, intent: Intent, problem: Float, solved: Float): Float {
@@ -285,7 +321,7 @@ class AdaptiveRecommender(private val renderer: CandidateRenderer) : Recommendat
 
     companion object {
         /** Raise when candidates, scores or wording change, so saved suggestions are redone. */
-        const val VERSION = 2
+        const val VERSION = 3
         private const val MIN_PROBLEM = 0.012f
         private const val MIN_SOLVED = 0.008f
         private const val MAX_NEEDED = 0.03f
@@ -303,5 +339,10 @@ class AdaptiveRecommender(private val renderer: CandidateRenderer) : Recommendat
             Adjustment.NOISE_REDUCTION to 75f, Adjustment.SHARPNESS to 40f,
         )
         private const val MIN_DIFFERENCE = 0.1f
+        /** Where a control's range is first sampled, as shares of its limit. */
+        private val PROBES = floatArrayOf(0.25f, 0.6f, 1f)
+        private const val REFINEMENTS = 3
+        private const val MIX_LIMIT = 24f
+        private const val MIX_BANDS = 3
     }
 }

@@ -1,17 +1,20 @@
 package com.smartphotoeditor.model
 
 import com.smartphotoeditor.model.grade.Adaptation
+import com.smartphotoeditor.model.grade.DesignKind
 import com.smartphotoeditor.model.grade.Grade
 import com.smartphotoeditor.model.grade.GradeAdapter
 import com.smartphotoeditor.model.grade.GradeAdvisor
 import com.smartphotoeditor.model.grade.GradeCatalog
+import com.smartphotoeditor.model.grade.GradeDesigner
 import com.smartphotoeditor.model.grade.GradeLut
 import com.smartphotoeditor.model.grade.GradeStyle
-import com.smartphotoeditor.model.grade.GradedCandidate
+import com.smartphotoeditor.model.grade.PhotoReading
 import com.smartphotoeditor.model.grade.PhotoTraits
 import com.smartphotoeditor.model.grade.Wheel
 import com.smartphotoeditor.model.recommend.Frame
 import kotlin.math.abs
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -182,24 +185,72 @@ class GradeTest {
         assertTrue(luma(eased) > luma(plain) + 0.03f)
     }
 
-    @Test fun suggestionsAreAFewDifferentLooksInCatalogueOrder() {
-        val base = frame(colours)
-        val traits = PhotoTraits.of(base, null)
-        val candidates = GradeCatalog.styles.map { GradedCandidate(it, frame(graded(it))) }
-        val found = GradeAdvisor.suggest(traits, base, candidates)
-        assertTrue(found.size in 2..GradeAdvisor.COUNT)
-        val order = found.map { f -> GradeCatalog.styles.indexOfFirst { it.id == f.styleId } }
-        assertEquals(order.sorted(), order)
-        assertEquals(found.size, found.map { style(it.styleId).family }.toSet().size)
-        assertTrue(found.all { it.reason.isNotEmpty() })
+    private fun picture(pixel: (Float, Float) -> FloatArray) = frame(
+        List(64 * 64) { pixel((it % 64) / 63f, (it / 64) / 63f) },
+    ).let { Frame(64, 64, it.argb) }
+
+    /** Orange over blue, both shaded, so there is colour to separate. */
+    private val sunset = picture { x, y ->
+        val v = 0.25f + 0.5f * x
+        if (y < 0.6f) floatArrayOf(v * 1.3f, v * 0.85f, v * 0.45f) else floatArrayOf(v * 0.5f, v * 0.75f, v * 1.1f)
+    }
+    private val dimForest = picture { x, y ->
+        val v = 0.05f + 0.3f * x * (0.5f + y / 2)
+        floatArrayOf(v * 0.7f, v * 1.2f, v * 0.6f)
+    }
+    private val greyRamp = picture { x, _ -> floatArrayOf(0.2f + 0.6f * x, 0.2f + 0.6f * x, 0.2f + 0.6f * x) }
+
+    private fun designs(frame: Frame) = GradeDesigner.design(PhotoReading.of(frame, null)).associateBy { it.kind }
+
+    @Test fun differentPhotosGetDifferentNumbers() {
+        val warm = designs(sunset)
+        val green = designs(dimForest)
+        for (kind in listOf(DesignKind.LIGHT, DesignKind.SEPARATION, DesignKind.MOOD)) {
+            val a = warm.getValue(kind).style
+            val b = green.getValue(kind).style
+            assertTrue("$kind", a.curve != b.curve)
+            assertTrue("$kind", a.shadows != b.shadows || a.highlights != b.highlights || a.hsl != b.hsl)
+        }
+        assertTrue(green.getValue(DesignKind.MOOD).style.name.startsWith("Deep"))
+        assertTrue(green.getValue(DesignKind.HARMONY).style.name.startsWith("Green"))
     }
 
-    @Test fun portraitsAndDarkScenesLeanDifferently() {
-        val base = frame(colours)
-        val candidates = GradeCatalog.styles.map { GradedCandidate(it, frame(graded(it))) }
-        fun ids(traits: PhotoTraits) = GradeAdvisor.suggest(traits, base, candidates).map { it.styleId }
-        assertTrue("soft_portrait" in ids(PhotoTraits(skin = 0.3f)))
-        assertTrue("pastel" !in ids(PhotoTraits(median = 0.15f)))
+    @Test fun tintsComeFromThePhotosOwnColours() {
+        val reading = PhotoReading.of(dimForest, null)
+        assertEquals(110f, reading.keyHue, 15f)
+        val style = designs(dimForest).getValue(DesignKind.HARMONY).style
+        assertEquals(reading.keyHue, style.midtones.hue, 1f)
+    }
+
+    @Test fun aGreyPhotoIsNotGivenColour() {
+        val found = designs(greyRamp)
+        assertNull(found[DesignKind.SEPARATION])
+        assertNull(found[DesignKind.HARMONY])
+        assertNotNull(found[DesignKind.MONO])
+        val light = found.getValue(DesignKind.LIGHT).style
+        assertEquals(0f, light.shadows.amount + light.highlights.amount + light.vibrance, 0f)
+    }
+
+    @Test fun fittedDesignsAreDistinctSafeAndRepeatable() = runBlocking {
+        val reading = PhotoReading.of(sunset, null)
+        suspend fun fit() = GradeDesigner.fit(
+            sunset, GradeDesigner.design(reading), GradeDesigner.adaptation(reading),
+            render = { grade ->
+                val style = grade.resolved()
+                Frame(64, 64, IntArray(sunset.argb.size) { i ->
+                    val p = sunset.argb[i]
+                    val c = GradeLut.apply(style, (p shr 16 and 255) / 255f, (p shr 8 and 255) / 255f, (p and 255) / 255f)
+                    (0xFF shl 24) or ((c[0] * 255).toInt() shl 16) or ((c[1] * 255).toInt() shl 8) or (c[2] * 255).toInt()
+                })
+            },
+        )
+        val first = fit()
+        assertTrue(first.size >= 3)
+        for (f in first) {
+            assertTrue(f.design.style.id, GradeAdvisor.harm(sunset, f.frame) < 0.3f)
+            assertEquals(f.design.kind, GradeDesigner.kindOf(f.design.style.id))
+        }
+        assertEquals(first.map { it.design.style }, fit().map { it.design.style })
     }
 
     @Test fun harmCountsNewClipping() {

@@ -19,19 +19,18 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,13 +59,18 @@ import com.smartphotoeditor.model.CurveChannel
 import com.smartphotoeditor.model.EditState
 import com.smartphotoeditor.model.HslBand
 import com.smartphotoeditor.model.HslShift
+import com.smartphotoeditor.model.grade.DesignKind
 import com.smartphotoeditor.model.grade.Grade
 import com.smartphotoeditor.model.grade.GradeCatalog
+import com.smartphotoeditor.model.grade.GradeDesigner
 import com.smartphotoeditor.model.grade.GradeStyle
 import com.smartphotoeditor.model.grade.ToneRange
 import com.smartphotoeditor.ui.AppSlider
 import com.smartphotoeditor.ui.Choice
+import com.smartphotoeditor.ui.SkeletonTile
 import com.smartphotoeditor.ui.Space
+import com.smartphotoeditor.ui.Thinking
+import com.smartphotoeditor.ui.shimmer
 import kotlin.math.roundToInt
 
 private enum class Shelf(val label: String) { SUGGESTED("Suggested"), ALL("All looks"), MINE("My presets"), ADJUST("Adjust") }
@@ -87,7 +91,6 @@ fun GradePanel(
     // There is nothing to adjust without a look.
     val shelf = if (grade == null && chosen == Shelf.ADJUST) Shelf.SUGGESTED else chosen
     Column(modifier.fillMaxWidth()) {
-        Layers(edit, grading)
         Strip {
             Shelf.entries.filter { it != Shelf.ADJUST || grade != null }.forEach { item ->
                 Choice(item.label, item == shelf, { chosen = item })
@@ -98,7 +101,8 @@ fun GradePanel(
             TextButton(grading::refresh, Modifier.padding(horizontal = Space.s)) { Text("Try again") }
         }
         if (grade != null && grade.adaptive && state.adaptation != null && !state.working &&
-            grade.adaptation != state.adaptation
+            if (GradeDesigner.kindOf(grade.style.id) != null) state.successor(grade) != null
+            else grade.adaptation != state.adaptation
         ) {
             Row(Modifier.fillMaxWidth().padding(start = Space.m, end = Space.s), verticalAlignment = Alignment.CenterVertically) {
                 Muted("The photo changed since this look was fitted to it.", Modifier.weight(1f))
@@ -106,10 +110,13 @@ fun GradePanel(
             }
         }
         if (grade == null || shelf != Shelf.ADJUST) {
-            Looks(shelf, state, grade, grading, onCustomize = { chosen = Shelf.ADJUST })
+            Looks(shelf, state, grade, grading)
         } else {
             Adjust(state, grade, grading, curveHeight)
         }
+        // Set apart at the end: the looks are what the panel is opened for.
+        HorizontalDivider(Modifier.padding(horizontal = Space.m, vertical = Space.s))
+        Layers(edit, grading)
     }
 }
 
@@ -148,14 +155,16 @@ private fun Looks(
     state: GradeUiState,
     grade: Grade?,
     grading: GradeController,
-    onCustomize: () -> Unit,
 ) {
-    if (state.working) {
-        LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = Space.m, vertical = Space.xs))
-        Muted("Rendering looks from your photo: ${state.thumbnails.size} of ${state.styles.size}", Modifier.padding(horizontal = Space.m))
+    val designing = shelf == Shelf.SUGGESTED && state.designing
+    if (designing || shelf == Shelf.ALL && state.working) {
+        Thinking(
+            if (designing) "Designing grades from your photo" else "Rendering looks",
+            Modifier.padding(horizontal = Space.m, vertical = Space.xs),
+        )
     }
     // With every look on screen, the chosen one's controls stay above the grid.
-    if (shelf == Shelf.ALL) Chosen(state, grade, grading, onCustomize)
+    if (shelf == Shelf.ALL) Chosen(state, grade, grading, compact = true)
 
     val styles = when (shelf) {
         Shelf.SUGGESTED -> state.suggestions.mapNotNull { state.style(it.styleId) }
@@ -165,7 +174,8 @@ private fun Looks(
     }
     // The look in use stays in view even when it is not on this shelf.
     val inUse = grade?.style?.id?.takeIf { shelf == Shelf.SUGGESTED }
-        ?.let { id -> state.style(id)?.takeIf { style -> styles.none { it.id == style.id } } }
+        ?.takeIf { id -> styles.none { it.id == id } }
+        ?.let { id -> state.style(id) ?: grade.style }
     val tiles: List<GradeStyle?> = listOf(null) + listOfNotNull(inUse) + styles
 
     @Composable
@@ -183,31 +193,40 @@ private fun Looks(
 
     if (shelf == Shelf.ALL) {
         tiles.chunked(4).forEach { row ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = Space.s), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
                 row.forEach { tile(it, Modifier.weight(1f)) }
                 repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     } else {
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Space.s),
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(Space.xs),
         ) {
             tiles.forEach { tile(it, Modifier.width(84.dp)) }
+            // Holds the places of the grades still being worked out.
+            if (designing) {
+                repeat((DesignKind.entries.size - state.designed.size).coerceAtLeast(1)) { SkeletonTile(Modifier.width(84.dp)) }
+            }
         }
         if (shelf == Shelf.MINE && state.presets.isEmpty()) {
             Muted("Customize a look, then save it here.", Modifier.padding(horizontal = Space.m, vertical = Space.s))
         }
-        Chosen(state, grade, grading, onCustomize)
+        Chosen(state, grade, grading)
     }
 }
 
 /** Name, strength and comparison tools for the look in use. */
 @Composable
-private fun Chosen(state: GradeUiState, grade: Grade?, grading: GradeController, onCustomize: () -> Unit) {
+private fun Chosen(
+    state: GradeUiState,
+    grade: Grade?,
+    grading: GradeController,
+    compact: Boolean = false,
+) {
     if (grade == null) {
         Muted(
-            "Tap a look to apply it. Touch and hold to preview it. Suggestions are fits, not a ranking.",
+            "Suggestions are computed from this photo. Tap to apply, touch and hold to preview.",
             Modifier.padding(horizontal = Space.m, vertical = Space.s),
         )
         return
@@ -216,24 +235,11 @@ private fun Chosen(state: GradeUiState, grade: Grade?, grading: GradeController,
     val edited = saved != null && saved != grade.style
     Column(Modifier.padding(horizontal = Space.m).padding(top = Space.s)) {
         Text(grade.style.name + if (edited) " (edited)" else "", style = MaterialTheme.typography.titleMedium)
-        Muted(grade.style.description)
-        state.suggestions.find { it.styleId == grade.style.id }?.let { Muted("Suggested: ${it.reason.lowercase()}.") }
+        if (!compact) Muted(grade.style.description)
         IntensitySlider(grade, grading)
     }
-    Strip {
-        HoldButton("Hold: ungraded", grading::peekUngraded, grading::endPeek)
-        if (state.pinned == null) TextButton(grading::pin) { Text("Pin to compare") }
-        else TextButton(grading::unpin) { Text("Stop comparing") }
-        TextButton(onCustomize) { Text("Customize") }
-        if (state.presets.any { it.id == grade.style.id }) {
-            TextButton({ grading.deletePreset(grade.style.id) }) { Text("Delete preset") }
-        }
-    }
-    if (state.pinned != null) {
-        Muted(
-            "Pinned on the left of the divider. Choose another look to compare.",
-            Modifier.padding(horizontal = Space.m).padding(bottom = Space.s),
-        )
+    if (state.presets.any { it.id == grade.style.id }) {
+        TextButton({ grading.deletePreset(grade.style.id) }, Modifier.padding(horizontal = Space.xs)) { Text("Delete preset") }
     }
 }
 
@@ -317,7 +323,7 @@ private fun Wheels(grade: Grade, grading: GradeController) {
                     onSelect = { range = item },
                     onChange = { w -> grading.changeStyle { it.withWheel(item, w) } },
                     onFinished = grading::commit,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.widthIn(max = 96.dp).fillMaxWidth(),
                 )
                 Text(
                     item.label,
@@ -547,7 +553,7 @@ private fun LookTile(
                 .clip(MaterialTheme.shapes.small),
             contentAlignment = Alignment.Center,
         ) {
-            if (thumbnail == null) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            if (thumbnail == null) Box(Modifier.fillMaxSize().shimmer())
             else {
                 val image = remember(thumbnail) { thumbnail.asImageBitmap() }
                 Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -566,38 +572,9 @@ private fun LookTile(
 }
 
 @Composable
-private fun HoldButton(label: String, onDown: () -> Unit, onUp: () -> Unit) {
-    var held by remember { mutableStateOf(false) }
-    val down by rememberUpdatedState(onDown)
-    val up by rememberUpdatedState(onUp)
-    DisposableEffect(Unit) { onDispose { up() } }
-    fun set(value: Boolean) {
-        held = value
-        if (value) down() else up()
-    }
-    Box(
-        Modifier
-            .heightIn(min = 48.dp)
-            .clip(MaterialTheme.shapes.medium)
-            .pointerInput(Unit) {
-                detectTapGestures(onPress = {
-                    set(true)
-                    tryAwaitRelease()
-                    set(false)
-                })
-            }
-            .semantics(mergeDescendants = true) { onClick("Toggle preview") { set(!held); true } }
-            .padding(horizontal = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-    }
-}
-
-@Composable
 private fun Strip(content: @Composable () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Space.s),
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(Space.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) { content() }

@@ -4,14 +4,15 @@ import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,6 +29,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -46,12 +48,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.smartphotoeditor.data.Project
@@ -121,10 +123,10 @@ fun HomeScreen(model: HomeViewModel, onOpen: (String) -> Unit, onSettings: () ->
                 list == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                 list.isEmpty() -> EmptyLibrary()
                 else -> LazyVerticalGrid(
-                    columns = GridCells.Adaptive(156.dp),
-                    contentPadding = PaddingValues(start = Space.m, end = Space.m, top = Space.s, bottom = 96.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    columns = GridCells.Adaptive(112.dp),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = Space.s, bottom = 96.dp),
+                    horizontalArrangement = Arrangement.spacedBy(Space.xs),
+                    verticalArrangement = Arrangement.spacedBy(Space.xs),
                 ) {
                     items(list, key = { it.id }) { project ->
                         ProjectTile(project, thumbnailVersion, { onOpen(project.id) }, { renaming = project }, { deleting = project })
@@ -202,36 +204,37 @@ private fun EmptyLibrary() {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ProjectTile(project: Project, thumbnailVersion: Int, onOpen: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val thumbnail by produceState<ImageBitmap?>(null, project.id, thumbnailVersion) {
         value = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(project.thumbnail.path)?.asImageBitmap() }
     }
-    Column {
-        Box(
-            Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.large)
-                .background(LocalCanvasColor.current)
-                .clickable(onClickLabel = "Edit ${project.name}", role = Role.Button, onClick = onOpen),
-        ) {
-            thumbnail?.let {
-                Image(it, project.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            }
+    Box(
+        Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.small)
+            .background(LocalCanvasColor.current)
+            .combinedClickable(
+                onClickLabel = "Edit ${project.name}",
+                role = Role.Button,
+                onLongClickLabel = "Options",
+                onLongClick = { menu = true },
+                onClick = onOpen,
+            ),
+    ) {
+        thumbnail?.let {
+            Image(it, project.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                project.name,
-                Modifier.weight(1f).padding(start = Space.xs),
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Box {
-                AppIconButton(AppIcons.More, "Options for ${project.name}", { menu = true })
-                DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; onRename() })
-                    DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; onDelete() })
+        Box(Modifier.align(Alignment.TopEnd)) {
+            // A dark disc keeps the dots readable over any photo.
+            IconButton({ menu = true }) {
+                Box(Modifier.size(28.dp).background(Color.Black.copy(alpha = 0.45f), CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(AppIcons.More, "Options for ${project.name}", Modifier.size(18.dp), tint = Color.White)
                 }
+            }
+            DropdownMenu(menu, { menu = false }) {
+                DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; onRename() })
+                DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; onDelete() })
             }
         }
     }

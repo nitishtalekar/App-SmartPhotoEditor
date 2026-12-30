@@ -8,11 +8,11 @@ import com.smartphotoeditor.model.EditState
 import com.smartphotoeditor.model.grade.Adaptation
 import com.smartphotoeditor.model.grade.Grade
 import com.smartphotoeditor.model.grade.GradeAdapter
-import com.smartphotoeditor.model.grade.GradeAdvisor
 import com.smartphotoeditor.model.grade.GradeCatalog
+import com.smartphotoeditor.model.grade.GradeDesigner
 import com.smartphotoeditor.model.grade.GradeStyle
 import com.smartphotoeditor.model.grade.GradeSuggestion
-import com.smartphotoeditor.model.grade.GradedCandidate
+import com.smartphotoeditor.model.grade.PhotoReading
 import com.smartphotoeditor.model.grade.PhotoTraits
 import com.smartphotoeditor.model.recommend.Frame
 import com.smartphotoeditor.render.ProxyRenderer
@@ -30,20 +30,31 @@ import kotlinx.coroutines.withContext
 
 data class GradeUiState(
     val working: Boolean = false,
+    /** The grades for this photo are still being computed. */
+    val designing: Boolean = false,
     val error: String? = null,
     /** What was measured on the photo as it is now; null until measured. */
     val adaptation: Adaptation? = null,
     val thumbnails: Map<String, Bitmap> = emptyMap(),
     val baseThumbnail: Bitmap? = null,
     val suggestions: List<GradeSuggestion> = emptyList(),
+    /** Grades computed for this photo, which the suggestions point to. */
+    val designed: List<GradeStyle> = emptyList(),
+    /** What a designed grade is rendered with in place of [adaptation]. */
+    val designAdaptation: Adaptation? = null,
     val presets: List<GradeStyle> = emptyList(),
     /** Shown in the preview while a look or "ungraded" is held. */
     val peek: EditState? = null,
-    /** The left side of the comparison divider. */
-    val pinned: EditState? = null,
 ) {
-    val styles: List<GradeStyle> get() = GradeCatalog.styles + presets
+    val styles: List<GradeStyle> get() = designed + GradeCatalog.styles + presets
     fun style(id: String): GradeStyle? = styles.find { it.id == id }
+
+    /** The newer design of the same kind, when [grade] was designed for the photo as it used to be. */
+    fun successor(grade: Grade): GradeStyle? {
+        val kind = GradeDesigner.kindOf(grade.style.id) ?: return null
+        if (designed.any { it.id == grade.style.id }) return null
+        return designed.find { GradeDesigner.kindOf(it.id) == kind }
+    }
 }
 
 /**
@@ -72,7 +83,7 @@ class GradeController(
         if (rendered == base && _state.value.error == null) return
         rendered = base
         job?.cancel()
-        _state.update { it.copy(working = true, error = null, suggestions = emptyList()) }
+        _state.update { it.copy(working = true, designing = true, error = null, suggestions = emptyList(), designed = emptyList()) }
         job = scope.launch {
             try {
                 val presets = app.presets.read()
@@ -86,14 +97,26 @@ class GradeController(
                     _state.update {
                         it.copy(adaptation = adaptation, baseThumbnail = frame.bitmap(), thumbnails = emptyMap())
                     }
-                    val candidates = ArrayList<GradedCandidate>()
-                    for (style in _state.value.styles) {
-                        val graded = renderer.frame(base.copy(grade = Grade(style, adaptation)), THUMBNAIL_EDGE)
-                        if (GradeCatalog.find(style.id) != null) candidates += GradedCandidate(style, graded)
+                    val reading = withContext(Dispatchers.Default) { PhotoReading.of(frame, profile) }
+                    val own = GradeDesigner.adaptation(reading)
+                    _state.update { it.copy(designAdaptation = own) }
+                    suspend fun render(grade: Grade) = renderer.frame(base.copy(grade = grade), THUMBNAIL_EDGE)
+                    GradeDesigner.fit(frame, GradeDesigner.design(reading), own, ::render) { fitted ->
+                        val style = fitted.design.style
+                        _state.update {
+                            it.copy(
+                                designed = it.designed + style,
+                                suggestions = it.suggestions + GradeSuggestion(style.id, fitted.design.reason),
+                                thumbnails = it.thumbnails + (style.id to fitted.frame.bitmap()),
+                            )
+                        }
+                    }
+                    _state.update { it.copy(designing = false) }
+                    for (style in GradeCatalog.styles + presets) {
+                        val graded = render(Grade(style, adaptation))
                         _state.update { it.copy(thumbnails = it.thumbnails + (style.id to graded.bitmap())) }
                     }
-                    val suggestions = withContext(Dispatchers.Default) { GradeAdvisor.suggest(traits, frame, candidates) }
-                    _state.update { it.copy(working = false, suggestions = suggestions) }
+                    _state.update { it.copy(working = false) }
                 }
             } catch (e: IOException) {
                 failed(e.message ?: "This photo could not be graded.", e)
@@ -110,12 +133,14 @@ class GradeController(
     private fun failed(message: String, cause: Throwable) {
         Log.w("GradeController", message, cause)
         rendered = null
-        _state.update { it.copy(working = false, error = message) }
+        _state.update { it.copy(working = false, designing = false, error = message) }
     }
 
     /** The grade [style] would become on this photo. */
     private fun gradeFor(style: GradeStyle): Grade? {
-        val adaptation = _state.value.adaptation ?: return null
+        val current = _state.value
+        val own = if (GradeDesigner.kindOf(style.id) != null) current.designAdaptation else current.adaptation
+        val adaptation = own ?: return null
         return Grade(style, adaptation, adaptive = present.grade?.adaptive ?: true)
     }
 
@@ -145,8 +170,14 @@ class GradeController(
         commit()
     }
 
-    /** Adapts the current grade to the photo as it is now. */
+    /** Adapts the current grade to the photo as it is now; a designed grade is replaced by its successor. */
     fun readapt() {
+        val successor = present.grade?.let { _state.value.successor(it) }
+        if (successor != null) {
+            val grade = gradeFor(successor) ?: return
+            editor.apply { it.copy(grade = grade.copy(intensity = it.grade?.intensity ?: 1f)) }
+            return
+        }
         val adaptation = _state.value.adaptation ?: return
         change { it.copy(adaptation = adaptation) }
         commit()
@@ -191,13 +222,7 @@ class GradeController(
         _state.update { it.copy(peek = present.copy(grade = grade)) }
     }
 
-    fun peekUngraded() = _state.update { it.copy(peek = present.copy(grade = null)) }
-
     fun endPeek() = _state.update { it.copy(peek = null) }
-
-    fun pin() = _state.update { it.copy(pinned = present) }
-
-    fun unpin() = _state.update { it.copy(pinned = null) }
 
     private companion object {
         const val THUMBNAIL_EDGE = 240

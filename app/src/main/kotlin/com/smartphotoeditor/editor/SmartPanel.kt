@@ -18,8 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -51,6 +49,9 @@ import com.smartphotoeditor.model.recommend.Recommendation
 import com.smartphotoeditor.model.recommend.RecommendationKind
 import com.smartphotoeditor.model.recommend.Selection
 import com.smartphotoeditor.ui.AppSlider
+import com.smartphotoeditor.ui.SkeletonTile
+import com.smartphotoeditor.ui.Thinking
+import com.smartphotoeditor.ui.shimmer
 import com.smartphotoeditor.ui.Space
 import kotlin.math.roundToInt
 
@@ -72,14 +73,18 @@ fun SmartPanel(
             TextButton(smart::refresh, Modifier.padding(horizontal = Space.s)) { Text("Try again") }
         }
         if (session == null || selection == null) {
-            if (state.working) Working("Trying adjustments on your photo…")
+            if (state.working) {
+                Thinking("Trying adjustments on your photo", Modifier.padding(horizontal = Space.m, vertical = Space.xs))
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                    repeat(4) { SkeletonTile(Modifier.width(84.dp)) }
+                }
+            }
             return@Column
         }
 
         Looks(state, smart)
         if (state.working) {
-            LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = Space.m, vertical = Space.xs))
-            Muted("Still trying other looks…", Modifier.padding(horizontal = Space.m))
+            Thinking("Still trying other looks", Modifier.padding(horizontal = Space.m, vertical = Space.xs))
         }
 
         if (current.technical() != session.written.technical() && state.pending == null) {
@@ -111,7 +116,7 @@ fun SmartPanel(
                 state.working -> "Checking…"
                 else -> "No corrections stand out. Try a look if you want a different mood."
             },
-            Modifier.padding(horizontal = Space.m),
+            Modifier.padding(horizontal = Space.m).padding(bottom = Space.xs),
         )
 
         shown.forEach { item ->
@@ -135,14 +140,6 @@ fun SmartPanel(
 }
 
 @Composable
-private fun Working(text: String) {
-    Row(Modifier.fillMaxWidth().padding(Space.m), verticalAlignment = Alignment.CenterVertically) {
-        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-        Text(text, Modifier.padding(start = Space.m))
-    }
-}
-
-@Composable
 private fun Muted(text: String, modifier: Modifier = Modifier) {
     Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
@@ -153,7 +150,7 @@ private fun Looks(state: SmartState, smart: SmartController) {
     val session = state.session ?: return
     val selection = state.selection ?: return
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Space.s),
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
         val none = selection.enabled.isEmpty()
@@ -185,7 +182,7 @@ private fun LookTile(label: String, thumbnail: Bitmap?, selected: Boolean, onCli
                 .clip(MaterialTheme.shapes.small),
             contentAlignment = Alignment.Center,
         ) {
-            if (thumbnail == null) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            if (thumbnail == null) Box(Modifier.size(70.dp).shimmer())
             else {
                 val image = remember(thumbnail) { thumbnail.asImageBitmap() }
                 Image(image, null, Modifier.size(70.dp), contentScale = ContentScale.Crop)

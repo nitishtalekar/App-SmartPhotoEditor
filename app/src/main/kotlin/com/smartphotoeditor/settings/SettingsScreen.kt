@@ -91,6 +91,7 @@ fun SettingsScreen(repository: PreferencesRepository, onBack: () -> Unit) {
             }
             Segmented(EXPORT_SIZES, preferences.exportLongEdge, ::sizeLabel, { s -> update { it.copy(exportLongEdge = s) } }, Modifier.fillMaxWidth())
             Column {
+                Text("Photo information", style = MaterialTheme.typography.labelLarge)
                 MetadataPolicy.entries.forEach { policy ->
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -98,7 +99,7 @@ fun SettingsScreen(repository: PreferencesRepository, onBack: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(policy == preferences.metadata, onClick = null)
-                        Text("${policy.label} (photo information)", Modifier.padding(start = Space.s))
+                        Text(policy.label, Modifier.padding(start = Space.s))
                     }
                 }
             }

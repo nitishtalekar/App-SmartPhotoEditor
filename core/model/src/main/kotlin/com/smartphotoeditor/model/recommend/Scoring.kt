@@ -81,6 +81,11 @@ data class Intent(
     /** 0 when no cast is suspected; a warm sunset rates low. */
     val castConfidence: Float,
     val noisy: Boolean,
+    /** A dark middle against bright surroundings. */
+    val backlit: Boolean = false,
+    /** 0..1: how much richer than usual this photo's colour can be; less where it may be skin. */
+    val colorRoom: Float = 1f,
+    val hazy: Boolean = false,
 ) {
     companion object {
         fun of(profile: ImageProfile): Intent {
@@ -95,7 +100,18 @@ data class Intent(
                 monochrome = profile.has(Characteristic.MONOCHROME),
                 castConfidence = profile.issue(Issue.COLOR_CAST)?.confidence ?: 0f,
                 noisy = profile.issue(Issue.NOISE) != null,
+                backlit = profile.has(Characteristic.BACKLIT),
+                colorRoom = colorRoom(profile),
+                hazy = profile.issue(Issue.HAZE) != null,
             )
+        }
+
+        /** Warm hues are where skin lives; many distinct hues can carry more colour. */
+        private fun colorRoom(profile: ImageProfile): Float {
+            val bands = profile.measurements.color.hueBands
+            val warm = bands.filter { it.band == HslBand.RED || it.band == HslBand.ORANGE }.sumOf { it.fraction.toDouble() }
+            val hues = bands.count { it.fraction > 0.06f }
+            return (0.9f + 0.05f * hues - 0.4f * warm.toFloat()).coerceIn(0.7f, 1.15f)
         }
     }
 }
@@ -111,7 +127,8 @@ class Scorer(private val style: Style, private val intent: Intent, private val b
     private val b = base.image
 
     // Targets bend to the starting point, so a photo is nudged rather than normalised.
-    private val medianLow = if (intent.lowKey) min(b.median, style.medianLow) else min(style.medianLow, b.median + 0.13f)
+    private val medianLow = if (intent.lowKey) min(b.median, style.medianLow)
+    else min(style.medianLow + if (intent.backlit) 0.05f else 0f, b.median + 0.13f)
     // A photo being brightened or darkened should stop near the edge of the range, not cross it.
     private val medianHigh = when {
         intent.highKey -> max(b.median, style.medianHigh)
@@ -128,14 +145,14 @@ class Scorer(private val style: Style, private val intent: Intent, private val b
     val goals: List<Criterion> = listOf(
         Criterion(Goal.BRIGHTNESS, 3f) { max(0f, medianLow - it.image.median) + max(0f, it.image.median - medianHigh) },
         Criterion(Goal.WHITE_POINT, 0.6f) { max(0f, whiteTarget - it.image.p995) },
-        Criterion(Goal.BLACK_POINT, 0.6f) { max(0f, it.image.p005 - style.blackPoint) },
+        Criterion(Goal.BLACK_POINT, 0.6f) { max(0f, it.image.p005 - style.blackPoint * if (intent.hazy) 0.5f else 1f) },
         Criterion(Goal.HIGHLIGHTS, 1f) { max(0f, it.image.nearWhite - 0.1f) },
         Criterion(Goal.SHADOWS, 0.5f) { if (intent.lowKey) 0f else max(0f, it.image.deepShadow - 0.3f) },
         Criterion(Goal.SPREAD, 1f) {
             max(0f, spreadLow - it.image.spread) + max(0f, it.image.spread - style.spreadHigh)
         },
         Criterion(Goal.CAST, 2f * intent.castConfidence) { max(0f, it.image.cast - castAllowed) / 40f },
-        Criterion(Goal.COLOR, 1f) { if (intent.monochrome) 0f else max(0f, style.chroma - it.image.chroma) / 60f },
+        Criterion(Goal.COLOR, 1f) { if (intent.monochrome) 0f else max(0f, style.chroma * intent.colorRoom - it.image.chroma) / 60f },
         Criterion(Goal.SATURATION, 1f) { max(0f, it.image.oversaturated - 0.12f) + 2f * it.image.channelClipped },
         Criterion(Goal.BANDS, 2f) { s -> HslBand.entries.sumOf { bandPenalty(s.image, it).toDouble() }.toFloat() },
         Criterion(Goal.LOCAL_CONTRAST, 5f) { max(0f, localTarget - it.image.localContrast) },

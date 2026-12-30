@@ -10,9 +10,9 @@ grading. Later versions will understand what is in a photo and learn your prefer
 
 ## Current implementation (V4)
 
-- **Grade (new):** 20 colour grading looks, each rendered from your photo and fitted to it. A few
-  are suggested; all can be browsed, held to preview, pinned to compare side by side, set from 0 to
-  150% and customised with colour wheels, curves, selective HSL and finishing controls. Customised
+- **Grade (new):** suggested grades computed from each photo's own tones and colours, plus 20
+  hand-written looks to browse, each fitted to the photo. Any of them can be held to preview, set from 0 to 150% and customised with colour wheels, curves, selective
+  HSL and finishing controls. Customised
   looks can be saved as presets. Corrections and grade switch on and off independently.
 - **Enhance:** corrections found by trying adjustments on the photo itself, each with the
   problem it addresses, a plain explanation, strength, on/off switch, 0–150% intensity and
@@ -252,8 +252,9 @@ ProxyRenderer ◄────────┘        try · measure · score · r
    grain are left out of trials so they are not read as faults.
 3. **For each kind, in order** (noise also gets an early turn when the analysis flags it; exposure, white balance, tint, highlights, shadows, black and white
    points, midtones, contrast, vibrance, saturation, per-colour mix, clarity, noise, sharpening):
-   skip it if its own problem is absent; render several strengths on top of what has been accepted
-   so far; score each; also try 0.75× and 1.25× of the best.
+   skip it if its own problem is absent; search the control on top of what has been accepted so
+   far, sampling its range and then closing in on the best value in ever smaller steps. Each
+   colour band in the mix gets its own amount.
 4. **Accept** only if the kind's own problem shrinks enough (15% of it, never asking more than a
    fixed amount) and the total score improves. Otherwise nothing is suggested.
 5. **Back off:** if all accepted items together cause harm, all are reduced to 80%, up to twice.
@@ -320,7 +321,8 @@ GradeCatalog / presets ───────────────────
 | `GradeCatalog` | `core/model/grade` | The 20 built-in styles |
 | `GradeAdapter`, `PhotoTraits` | `core/model/grade/Adaptation.kt` | What matters about a photo, and how it bends a style |
 | `GradeLut` | `core/model/grade` | All per-pixel grade maths, generated into a lookup table |
-| `GradeAdvisor` | `core/model/grade` | Which looks to show first; separate from the correction scorer |
+| `GradeDesigner` | `core/model/grade` | Computes the suggested grades from the photo |
+| `GradeAdvisor` | `core/model/grade` | Judges what a grade does to the rendered picture |
 | `PresetStore` | `core/data` | `presets.json` in app storage |
 | `GradeController`, `GradePanel`, `ColorWheel` | `app/editor` | State and UI |
 
@@ -350,10 +352,20 @@ export and reopening give the same result.
 "Fit to this photo" turns adaptation off. If corrections or framing change later, the panel offers
 to refit; it never changes a chosen grade by itself.
 
-**Suggestions** score how well a photo's traits match each style's direction, subtract damage
-measured on the render (new clipping, garish colour, turned skin hues), and take at most five from
-different style families that look different from each other. They are listed in catalogue order:
-no look is ranked best. The weights are design judgements.
+**Suggestions** are not picked from the catalogue. `GradeDesigner` reads the corrected photo
+(luminance percentiles, the tint of its shadows and lights, its leading hue, colour bands, how much
+each channel varies, where the light falls) and computes a grade for each approach that applies:
+
+| Approach | Offered when | Computed from the photo |
+|---|---|---|
+| Refined light | Always | Curve from the percentiles; tints reinforce the ones present |
+| Colour separation | There is colour to work with | Leading hue against its opposite; band hue shifts by distance |
+| Harmony | One hue holds most of the colour | Other bands drawn toward that hue |
+| Deep or airy mood | Always | Direction from the midtones; tints from the highlights; vignette from centre light |
+| Black and white | Grey, muted or contrasty photos | Channel mix from where the photo varies most; curve from its range |
+
+Each design is rendered, eased while it damages the picture, strengthened if it barely shows, and
+dropped if it repeats another. The approaches and how far each leans are design judgements.
 
 **Performance.** The table is rebuilt only when the style changes; intensity is a shader uniform.
 It is stored as a 2D strip and interpolated in the shader, because a 3D float texture read back as
@@ -394,7 +406,8 @@ A new kind of suggestion needs: a `RecommendationKind` entry (its position is it
 search), a `Goal` with a `Criterion`, candidates and a limit in `AdaptiveRecommender`, wording, and
 a test in `RecommendationTest`.
 
-A new grading style needs: a `GradeStyle` in `GradeCatalog` and an `Affinity` in `GradeAdvisor`.
+A new grading style needs: a `GradeStyle` in `GradeCatalog`; a new suggested approach needs a
+`DesignKind` and its function in `GradeDesigner`.
 A new style control needs: a field in `GradeStyle` (default neutral), its maths in `GradeLut`, any
 adaptation in `GradeAdapter`, a slider in `GradePanel`, and a test in `GradeTest`.
 

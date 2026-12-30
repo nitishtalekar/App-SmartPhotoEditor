@@ -194,10 +194,9 @@ fun MixPanel(edit: EditState, model: EditorViewModel) {
 fun CurvePanel(edit: EditState, model: EditorViewModel, curveHeight: androidx.compose.ui.unit.Dp) {
     var channel by rememberSaveable { mutableStateOf(CurveChannel.LUMINANCE) }
     Column {
-        Strip {
-            CurveChannel.entries.forEach { item ->
-                Choice(item.label, item == channel, { channel = item }, changed = item in edit.curves)
-            }
+        // Header, control, then choices: the same order as the other tools.
+        Row(Modifier.fillMaxWidth().height(48.dp).padding(start = Space.m, end = Space.xs), verticalAlignment = Alignment.CenterVertically) {
+            Text("${channel.label} curve", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             TextButton({ model.apply { it.withCurve(channel, ToneCurve()) } }, enabled = channel in edit.curves) {
                 Text("Reset")
             }
@@ -209,6 +208,11 @@ fun CurvePanel(edit: EditState, model: EditorViewModel, curveHeight: androidx.co
             onFinished = model::commit,
             modifier = Modifier.fillMaxWidth().height(curveHeight).padding(horizontal = Space.m),
         )
+        Strip(Modifier.padding(top = Space.s)) {
+            CurveChannel.entries.forEach { item ->
+                Choice(item.label, item == channel, { channel = item }, changed = item in edit.curves)
+            }
+        }
     }
 }
 

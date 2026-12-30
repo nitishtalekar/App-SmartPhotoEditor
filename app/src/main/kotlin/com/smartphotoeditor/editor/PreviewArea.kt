@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -49,6 +50,8 @@ import com.smartphotoeditor.render.PreviewFrame
 import com.smartphotoeditor.render.ViewRect
 import com.smartphotoeditor.ui.LocalCanvasColor
 import com.smartphotoeditor.ui.Space
+import com.smartphotoeditor.ui.loop
+import com.smartphotoeditor.ui.scan
 
 /**
  * The photograph. Pinch to zoom, drag to pan, double-tap to toggle zoom, press and hold to see
@@ -65,8 +68,8 @@ fun PreviewArea(
     onCropChange: (NormRect) -> Unit,
     onCropCommit: () -> Unit,
     modifier: Modifier = Modifier,
-    /** Compared against on the left of the divider instead of the original. */
-    before: EditState? = null,
+    /** The photo is being worked on: a light passes over it. */
+    reading: Boolean = false,
 ) {
     val viewport = remember { Viewport() }
     var viewSize by remember { mutableStateOf(Size.Zero) }
@@ -80,9 +83,9 @@ fun PreviewArea(
     val margin = with(LocalDensity.current) { (if (cropping) 28.dp else 8.dp).toPx() }
     val rect = viewport.rect(viewSize, imageSize, margin)
     val canvasColor = LocalCanvasColor.current
-    val splitX = if ((splitCompare || before != null) && !cropping) rect.left + rect.width * split else null
+    val splitX = if (splitCompare && !cropping) rect.left + rect.width * split else null
 
-    LaunchedEffect(shown, rect, canvasColor, interactive, holding, splitX, before) {
+    LaunchedEffect(shown, rect, canvasColor, interactive, holding, splitX) {
         if (viewSize != Size.Zero) {
             engine.submit(
                 PreviewFrame(
@@ -92,14 +95,13 @@ fun PreviewArea(
                     interactive = interactive,
                     showOriginal = holding,
                     splitX = splitX,
-                    before = before?.copy(geometry = shown.geometry),
                 ),
             )
         }
     }
 
     val currentRect by rememberUpdatedState(rect)
-    val splitting by rememberUpdatedState(splitCompare || before != null)
+    val splitting by rememberUpdatedState(splitCompare)
 
     Box(
         modifier
@@ -216,11 +218,12 @@ fun PreviewArea(
             }
         }
 
+        if (reading && !cropping) Scan(rect)
+
         if (holding || splitX != null) {
             Text(
                 when {
                     holding -> "Original"
-                    before != null -> "Pinned  |  Current"
                     else -> "Original  |  Edited"
                 },
                 Modifier
@@ -233,6 +236,13 @@ fun PreviewArea(
             )
         }
     }
+}
+
+@Composable
+private fun Scan(area: Rect) {
+    val phase = loop(1600)
+    val color = MaterialTheme.colorScheme.primary
+    Canvas(Modifier.fillMaxSize()) { scan(area, phase.value, color) }
 }
 
 private const val HOLD_MILLIS = 250L

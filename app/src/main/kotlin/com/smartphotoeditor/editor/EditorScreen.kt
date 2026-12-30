@@ -124,7 +124,8 @@ fun EditorScreen(model: EditorViewModel, export: ExportViewModel, onBack: () -> 
                             onCropChange = { crop -> model.preview { it.copy(geometry = it.geometry.copy(crop = crop)) } },
                             onCropCommit = model::commit,
                             modifier = Modifier.fillMaxSize(),
-                            before = grading.pinned.takeIf { section == Section.GRADE },
+                            reading = section == Section.ENHANCE && smart.working && smart.session == null ||
+                                section == Section.GRADE && grading.designing,
                         )
                         renderError?.let {
                             Text(
@@ -180,7 +181,12 @@ fun EditorScreen(model: EditorViewModel, export: ExportViewModel, onBack: () -> 
                                             Tool.COLOR -> AdjustmentPanel(AdjustmentCategory.COLOR, edit, model)
                                             Tool.EFFECTS -> AdjustmentPanel(AdjustmentCategory.EFFECTS, edit, model)
                                             Tool.DETAIL -> AdjustmentPanel(AdjustmentCategory.DETAIL, edit, model)
-                                            Tool.CURVE -> CurvePanel(edit, model, curveHeight)
+                                            // In landscape the whole curve has to fit: dragging on it cannot scroll the panel.
+                                            Tool.CURVE -> CurvePanel(
+                                                edit, model,
+                                                if (landscape) (this@BoxWithConstraints.maxHeight - 232.dp).coerceIn(96.dp, 280.dp)
+                                                else curveHeight - Space.l,
+                                            )
                                             Tool.MIX -> MixPanel(edit, model)
                                             Tool.CROP -> CropPanel(edit, upright, model)
                                         }
