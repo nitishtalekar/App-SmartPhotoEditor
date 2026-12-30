@@ -97,6 +97,47 @@ internal object Wording {
                 "Sharpen", "Edges are slightly soft",
                 "Firms up edges without boosting flat areas. It cannot fix missed focus.",
             )
+            // Only looks write effects, and they are worded by [styled].
+            RecommendationKind.VIGNETTE, RecommendationKind.FADE -> styled(adjustments, hsl)
         }
+    }
+
+    /** A part of a look: it says what moves, since nothing was wrong to begin with. */
+    fun styled(adjustments: Map<Adjustment, Float>, hsl: Map<HslBand, HslShift>): Text {
+        if (hsl.isNotEmpty()) {
+            val bands = hsl.keys.joinToString(" and ") { it.label.lowercase() }
+            return Text(
+                "Tune ${bands}s", "Colors taken from this photo",
+                "Changes the strength and depth of the ${bands}s. Other colors are left alone.",
+            )
+        }
+        val up = adjustments.values.first() > 0f
+        val (name, effect) = when (adjustments.keys.first()) {
+            Adjustment.EXPOSURE, Adjustment.BRIGHTNESS ->
+                if (up) "Brighter" to "Lifts the whole picture." else "Darker" to "Takes the whole picture down."
+            Adjustment.CONTRAST ->
+                if (up) "More contrast" to "Pushes lights and darks apart." else "Softer contrast" to "Draws lights and darks together."
+            Adjustment.HIGHLIGHTS ->
+                if (up) "Lift highlights" to "Raises the bright areas." else "Calm highlights" to "Holds back the bright areas."
+            Adjustment.SHADOWS ->
+                if (up) "Lift shadows" to "Shows more in the dark areas." else "Deepen shadows" to "Makes the dark areas heavier."
+            Adjustment.WHITES, Adjustment.BLACKS ->
+                "Shape the ends" to "Moves the darkest and brightest tones."
+            Adjustment.TEMPERATURE ->
+                if (up) "Warmer light" to "Moves the whole picture toward amber." else "Cooler light" to "Moves the whole picture toward blue."
+            Adjustment.TINT -> "Shift tint" to "Balances green against magenta."
+            Adjustment.SATURATION ->
+                if (up) "Stronger color" to "Raises every color." else "Quieter color" to "Lowers every color."
+            Adjustment.VIBRANCE ->
+                if (up) "Enrich muted color" to "Raises the weaker colors most." else "Mute color" to "Lowers the weaker colors most."
+            Adjustment.CLARITY ->
+                if (up) "More texture" to "Raises local contrast." else "Softer texture" to "Smooths local contrast."
+            Adjustment.SHARPNESS -> "Sharpen" to "Firms up edges."
+            Adjustment.NOISE_REDUCTION -> "Reduce noise" to "Smooths grain and color speckles."
+            Adjustment.VIGNETTE -> "Shade the edges" to "Darkens the corners to hold the eye."
+            Adjustment.FADE -> "Faded blacks" to "Lifts black toward grey."
+            Adjustment.GRAIN -> "Film grain" to "Adds texture."
+        }
+        return Text(name, "Part of this look", effect)
     }
 }

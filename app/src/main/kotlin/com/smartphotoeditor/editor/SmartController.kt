@@ -35,8 +35,6 @@ data class SmartState(
     val thumbnails: Map<Look, Bitmap> = emptyMap(),
     /** The unmodified starting point, shown beside the looks. */
     val baseThumbnail: Bitmap? = null,
-    /** Shown in the preview while a "hold to preview" button is down. */
-    val peek: EditState? = null,
 ) {
     val selection: Selection? get() = pending ?: session?.selection
 }
@@ -156,7 +154,7 @@ class SmartController(
 
     /** Turns on everything in a look, at full strength. Null turns everything off. */
     fun choose(look: Look?) = change { current ->
-        if (look == null) Selection(current.look, dismissed = current.dismissed)
+        if (look == null) Selection(current.look)
         else {
             val items = _state.value.session?.plans?.find { it.look == look }?.items.orEmpty()
             Selection(look, enabled = items.mapTo(HashSet()) { it.kind })
@@ -165,16 +163,10 @@ class SmartController(
 
     fun applyAll() = change { current ->
         val items = _state.value.session?.plan?.items.orEmpty()
-        current.copy(enabled = items.map { it.kind }.filterNot { it in current.dismissed }.toSet())
+        current.copy(enabled = items.mapTo(HashSet()) { it.kind })
     }
 
     fun reset() = change { Selection(it.look) }
-
-    fun dismiss(kind: RecommendationKind) = change {
-        it.copy(enabled = it.enabled - kind, intensity = it.intensity - kind, dismissed = it.dismissed + kind)
-    }
-
-    fun restoreDismissed() = change { it.copy(dismissed = emptySet()) }
 
     /** Live feedback while the slider moves; [commitIntensity] records it. */
     fun setIntensity(kind: RecommendationKind, value: Float) {
@@ -217,14 +209,4 @@ class SmartController(
         val file = original ?: return
         if (!_state.value.working) app.saver.saveSuggestions(file, restored)
     }
-
-    /** Shows the photo with this suggestion flipped on or off, without changing anything. */
-    fun peek(kind: RecommendationKind) {
-        val session = _state.value.session ?: return
-        val selection = session.selection
-        val flipped = if (kind in selection.enabled) selection.enabled - kind else selection.enabled + kind
-        _state.update { it.copy(peek = session.select(present, selection.copy(enabled = flipped)).second) }
-    }
-
-    fun endPeek() = _state.update { it.copy(peek = null) }
 }

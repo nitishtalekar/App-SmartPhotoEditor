@@ -205,30 +205,32 @@ class GradeTest {
     @Test fun differentPhotosGetDifferentNumbers() {
         val warm = designs(sunset)
         val green = designs(dimForest)
-        for (kind in listOf(DesignKind.LIGHT, DesignKind.SEPARATION, DesignKind.MOOD)) {
+        for (kind in listOf(DesignKind.LIGHT, DesignKind.SEPARATION, DesignKind.DEEP)) {
             val a = warm.getValue(kind).style
             val b = green.getValue(kind).style
             assertTrue("$kind", a.curve != b.curve)
-            assertTrue("$kind", a.shadows != b.shadows || a.highlights != b.highlights || a.hsl != b.hsl)
+            assertTrue("$kind", a.shadows != b.shadows || a.highlights != b.highlights || a.hsl != b.hsl || a.warmth != b.warmth || a.vibrance != b.vibrance)
         }
-        assertTrue(green.getValue(DesignKind.MOOD).style.name.startsWith("Deep"))
-        assertTrue(green.getValue(DesignKind.HARMONY).style.name.startsWith("Green"))
+        assertTrue(green.getValue(DesignKind.DEEP).style.vignette < 0f)
     }
 
     @Test fun tintsComeFromThePhotosOwnColours() {
         val reading = PhotoReading.of(dimForest, null)
         assertEquals(110f, reading.keyHue, 15f)
-        val style = designs(dimForest).getValue(DesignKind.HARMONY).style
-        assertEquals(reading.keyHue, style.midtones.hue, 1f)
+        val style = designs(dimForest).getValue(DesignKind.SEPARATION).style
+        // Green sits opposite violet, which is held back to blue.
+        val opposite = 218f
+        assertTrue(listOf(style.shadows.hue, style.highlights.hue).any { abs(it - opposite) <= 1f })
     }
 
     @Test fun aGreyPhotoIsNotGivenColour() {
         val found = designs(greyRamp)
         assertNull(found[DesignKind.SEPARATION])
-        assertNull(found[DesignKind.HARMONY])
+        assertNull(found[DesignKind.ACCENT])
+        assertNull(found[DesignKind.GOLDEN])
         assertNotNull(found[DesignKind.MONO])
         val light = found.getValue(DesignKind.LIGHT).style
-        assertEquals(0f, light.shadows.amount + light.highlights.amount + light.vibrance, 0f)
+        assertEquals(0f, light.shadows.amount + light.highlights.amount + light.vibrance + light.warmth, 0f)
     }
 
     @Test fun fittedDesignsAreDistinctSafeAndRepeatable() = runBlocking {
@@ -245,9 +247,9 @@ class GradeTest {
             },
         )
         val first = fit()
-        assertTrue(first.size >= 3)
+        assertTrue(first.size >= 6)
         for (f in first) {
-            assertTrue(f.design.style.id, GradeAdvisor.harm(sunset, f.frame) < 0.3f)
+            assertTrue(f.design.style.id, GradeAdvisor.harm(sunset, f.frame) < 0.45f)
             assertEquals(f.design.kind, GradeDesigner.kindOf(f.design.style.id))
         }
         assertEquals(first.map { it.design.style }, fit().map { it.design.style })

@@ -5,7 +5,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,7 +22,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,11 +32,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
@@ -61,7 +57,6 @@ fun SmartPanel(
     state: SmartState,
     current: EditState,
     smart: SmartController,
-    onFineTune: (Tool) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var expanded by rememberSaveable { mutableStateOf<RecommendationKind?>(null) }
@@ -95,31 +90,29 @@ fun SmartPanel(
         }
 
         val items = session.plans.find { it.look == selection.look }?.items.orEmpty()
-        val shown = items.filterNot { it.kind in selection.dismissed }
-        val applied = shown.count { it.kind in selection.enabled }
+        val applied = items.count { it.kind in selection.enabled }
         Row(Modifier.fillMaxWidth().padding(start = Space.m, end = Space.s), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 when {
-                    shown.isEmpty() -> selection.look.label
-                    else -> "${selection.look.label}: $applied of ${shown.size} on"
+                    items.isEmpty() -> selection.look.label
+                    else -> "${selection.look.label}: $applied of ${items.size} on"
                 },
                 Modifier.weight(1f),
                 style = MaterialTheme.typography.titleMedium,
             )
             TextButton(smart::reset, enabled = applied > 0) { Text("Reset") }
-            TextButton(smart::applyAll, enabled = applied < shown.size) { Text("Apply all") }
+            TextButton(smart::applyAll, enabled = applied < items.size) { Text("Apply all") }
         }
         Muted(
             when {
-                shown.isNotEmpty() -> selection.look.description + "."
-                items.isNotEmpty() -> "You dismissed every suggestion here."
+                items.isNotEmpty() -> selection.look.description + "."
                 state.working -> "Checking…"
                 else -> "No corrections stand out. Try a look if you want a different mood."
             },
             Modifier.padding(horizontal = Space.m).padding(bottom = Space.xs),
         )
 
-        shown.forEach { item ->
+        items.forEach { item ->
             Suggestion(
                 item,
                 on = item.kind in selection.enabled,
@@ -128,13 +121,7 @@ fun SmartPanel(
                 open = expanded == item.kind,
                 onOpen = { expanded = if (expanded == item.kind) null else item.kind },
                 smart = smart,
-                onFineTune = onFineTune,
             )
-        }
-        if (items.any { it.kind in selection.dismissed }) {
-            TextButton(smart::restoreDismissed, Modifier.padding(horizontal = Space.s)) {
-                Text("Show dismissed (${items.size - shown.size})")
-            }
         }
     }
 }
@@ -213,16 +200,6 @@ private fun parameters(item: Recommendation, intensity: Float): String {
     return (scalar + bands).joinToString(" · ")
 }
 
-private fun manualTool(item: Recommendation): Tool = when {
-    item.hsl.isNotEmpty() -> Tool.MIX
-    else -> when (item.adjustments.keys.first().category) {
-        com.smartphotoeditor.model.AdjustmentCategory.LIGHT -> Tool.LIGHT
-        com.smartphotoeditor.model.AdjustmentCategory.COLOR -> Tool.COLOR
-        com.smartphotoeditor.model.AdjustmentCategory.DETAIL -> Tool.DETAIL
-        com.smartphotoeditor.model.AdjustmentCategory.EFFECTS -> Tool.EFFECTS
-    }
-}
-
 @Composable
 private fun Suggestion(
     item: Recommendation,
@@ -232,7 +209,6 @@ private fun Suggestion(
     open: Boolean,
     onOpen: () -> Unit,
     smart: SmartController,
-    onFineTune: (Tool) -> Unit,
 ) {
     // One rounded block per suggestion: the header and, when open, its details.
     Column(
@@ -278,46 +254,6 @@ private fun Suggestion(
                 style = MaterialTheme.typography.labelMedium,
             )
         }
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            HoldToPreview(on, onDown = { smart.peek(item.kind) }, onUp = smart::endPeek)
-            TextButton({ onFineTune(manualTool(item)) }) { Text("Fine-tune") }
-            TextButton({ smart.dismiss(item.kind) }) { Text("Dismiss") }
-        }
     }
-    }
-}
-
-/** Press and hold shows the photo with this suggestion flipped; screen readers get a toggle. */
-@Composable
-private fun HoldToPreview(on: Boolean, onDown: () -> Unit, onUp: () -> Unit) {
-    var held by remember { mutableStateOf(false) }
-    DisposableEffect(Unit) { onDispose { onUp() } }
-    fun set(value: Boolean) {
-        held = value
-        if (value) onDown() else onUp()
-    }
-    Box(
-        Modifier
-            .heightIn(min = 48.dp)
-            .clip(MaterialTheme.shapes.medium)
-            .pointerInput(on) {
-                detectTapGestures(onPress = {
-                    set(true)
-                    tryAwaitRelease()
-                    set(false)
-                })
-            }
-            .semantics(mergeDescendants = true) { onClick("Toggle preview") { set(!held); true } }
-            .padding(horizontal = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            if (on) "Hold: without" else "Hold: preview",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-        )
     }
 }

@@ -63,12 +63,17 @@ class AdaptiveRecommender(private val renderer: CandidateRenderer) : Recommendat
 
     override fun recommend(analysis: ImageProfile, current: EditState): Flow<Suggestions> = flow {
         val intent = Intent.of(analysis)
-        val plans = mutableListOf<Plan>()
-        for (look in Look.entries) {
-            if (look == Look.COLOR && intent.monochrome) continue
-            val plan = plan(Style.of(look), intent, analysis, current)
-            val distinct = plans.none { distance(it, plan) < MIN_DIFFERENCE }
-            if (look == Look.SUGGESTED || (plan.items.isNotEmpty() && distinct)) {
+        // The corrections come first: every look starts from the corrected photo.
+        val suggested = corrections(intent, analysis, current)
+        val plans = mutableListOf(suggested)
+        emit(Suggestions(plans.toList(), finished = false, rendered))
+
+        val corrected = suggested.items.fold(current) { state, item -> Composer.add(state, item, 1f) }
+        val looks = Looks(analysis, intent, ::stats)
+        for (look in Look.entries - Look.SUGGESTED) {
+            val state = looks.apply(look, corrected) ?: continue
+            val plan = Plan(look, itemsFor(current, state, suggested, stats(corrected)))
+            if (plan.items.isNotEmpty() && plans.none { distance(it, plan) < MIN_DIFFERENCE }) {
                 plans += plan
                 emit(Suggestions(plans.toList(), finished = false, rendered))
             }
@@ -76,21 +81,57 @@ class AdaptiveRecommender(private val renderer: CandidateRenderer) : Recommendat
         emit(Suggestions(plans.toList(), finished = true, rendered))
     }
 
-    private suspend fun plan(style: Style, intent: Intent, profile: ImageProfile, base: EditState): Plan {
+    /** A look as one item per kind of change from [base], keeping the wording of untouched corrections. */
+    private suspend fun itemsFor(base: EditState, state: EditState, suggested: Plan, before: RenderStats): List<Recommendation> {
+        val after = stats(state)
+        val total = delta(base, state)
+        return RecommendationKind.entries.mapNotNull { kind ->
+            val change = Change(
+                total.adjustments.filterKeys { kindOf(it) == kind },
+                if (kind == RecommendationKind.COLOR_MIX) total.hsl else emptyMap(),
+            )
+            if (change.adjustments.isEmpty() && change.hsl.isEmpty()) return@mapNotNull null
+            suggested.items.find { it.kind == kind && it.adjustments == change.adjustments && it.hsl == change.hsl }
+                ?: describe(kind, change, LOOK_RELEVANCE, before, after)
+        }
+    }
+
+    private fun kindOf(adjustment: Adjustment): RecommendationKind? = when (adjustment) {
+        Adjustment.EXPOSURE -> RecommendationKind.EXPOSURE
+        Adjustment.BRIGHTNESS -> RecommendationKind.TONAL_BALANCE
+        Adjustment.CONTRAST -> RecommendationKind.CONTRAST
+        Adjustment.HIGHLIGHTS -> RecommendationKind.HIGHLIGHTS
+        Adjustment.SHADOWS -> RecommendationKind.SHADOWS
+        Adjustment.WHITES, Adjustment.BLACKS -> RecommendationKind.LEVELS
+        Adjustment.TEMPERATURE -> RecommendationKind.WHITE_BALANCE
+        Adjustment.TINT -> RecommendationKind.COLOR_CAST
+        Adjustment.SATURATION -> RecommendationKind.SATURATION
+        Adjustment.VIBRANCE -> RecommendationKind.VIBRANCE
+        Adjustment.SHARPNESS -> RecommendationKind.SHARPENING
+        Adjustment.CLARITY -> RecommendationKind.CLARITY
+        Adjustment.NOISE_REDUCTION -> RecommendationKind.NOISE_REDUCTION
+        Adjustment.VIGNETTE -> RecommendationKind.VIGNETTE
+        Adjustment.FADE -> RecommendationKind.FADE
+        Adjustment.GRAIN -> null
+    }
+
+    private suspend fun corrections(intent: Intent, profile: ImageProfile, base: EditState): Plan {
+        val style = Style()
         val start = stats(base)
         val scorer = Scorer(style, intent, start, base)
         var state = base
         val items = mutableListOf<Recommendation>()
         for (kind in order(intent)) {
-            if (kind !in style.kinds || items.any { it.kind == kind }) continue
+            if (kind == RecommendationKind.VIGNETTE || kind == RecommendationKind.FADE) continue
+            if (items.any { it.kind == kind }) continue
             val before = stats(state)
-            if (!applies(kind, intent, profile, style, before)) continue
+            if (!applies(kind, intent, profile, before)) continue
             val primary = goals(kind)
             val problem = primary.sumOf { scorer.penalty(it, before).toDouble() }.toFloat()
             if (problem < MIN_PROBLEM) continue
 
             val originalCost = scorer.cost(before, state)
-            val found = solve(kind, state, Trial(Change(), originalCost, before), scorer, style, intent)
+            val found = solve(kind, state, Trial(Change(), originalCost, before), scorer, intent)
             val chosen = found.change
             if (chosen.adjustments.isEmpty() && chosen.hsl.isEmpty()) continue
             val bestStats = found.stats
@@ -106,7 +147,7 @@ class AdaptiveRecommender(private val renderer: CandidateRenderer) : Recommendat
             items += describe(kind, delta(state, next), relevance(kind, intent, problem, solved), before, bestStats)
             state = next
         }
-        return Plan(style.look, backOff(base, items, scorer))
+        return Plan(Look.SUGGESTED, backOff(base, items, scorer))
     }
 
     /**
@@ -156,10 +197,11 @@ class AdaptiveRecommender(private val renderer: CandidateRenderer) : Recommendat
         RecommendationKind.CLARITY -> listOf(Goal.LOCAL_CONTRAST)
         RecommendationKind.NOISE_REDUCTION -> listOf(Goal.NOISE)
         RecommendationKind.SHARPENING -> listOf(Goal.ACUTANCE)
+        RecommendationKind.VIGNETTE, RecommendationKind.FADE -> emptyList()
     }
 
     private fun applies(
-        kind: RecommendationKind, intent: Intent, profile: ImageProfile, style: Style, now: RenderStats,
+        kind: RecommendationKind, intent: Intent, profile: ImageProfile, now: RenderStats,
     ): Boolean = when (kind) {
         // Foliage and flowers tint a frame without the light doing so.
         RecommendationKind.WHITE_BALANCE, RecommendationKind.COLOR_CAST ->
@@ -171,9 +213,7 @@ class AdaptiveRecommender(private val renderer: CandidateRenderer) : Recommendat
         // Sharpening restores slightly soft edges; it cannot rescue missed focus, and amplifies grain.
         RecommendationKind.SHARPENING -> {
             val width = profile.measurements.detail.sharpestEdgeWidth
-            val widest = if (style.look == Look.DETAIL) 3f else 2.5f
-            val crispest = if (style.look == Look.DETAIL) 0.7f else 1f
-            width != null && width > crispest && width < widest && now.detail.noise < 6f
+            width != null && width > 1f && width < 2.5f && now.detail.noise < 6f
         }
         else -> true
     }
@@ -192,7 +232,7 @@ class AdaptiveRecommender(private val renderer: CandidateRenderer) : Recommendat
      * picture without any of them; it is returned when nothing improves on it.
      */
     private suspend fun solve(
-        kind: RecommendationKind, state: EditState, start: Trial, scorer: Scorer, style: Style, intent: Intent,
+        kind: RecommendationKind, state: EditState, start: Trial, scorer: Scorer, intent: Intent,
     ): Trial {
         suspend fun trial(change: Change): Trial {
             val edit = change.on(state)
@@ -202,7 +242,7 @@ class AdaptiveRecommender(private val renderer: CandidateRenderer) : Recommendat
 
         /** Searches one control from 0 toward each of [ends], keeping what [from] already holds. */
         suspend fun slide(adjustment: Adjustment, from: Trial, vararg ends: Float): Trial {
-            val limit = adjustment.coerce(LIMITS.getValue(adjustment) * style.reach)
+            val limit = adjustment.coerce(LIMITS.getValue(adjustment))
             return search(from, ends.map { it * abs(limit) }) { value ->
                 val snapped = adjustment.coerce(value)
                 if (snapped == 0f) from else trial(from.change + Change(mapOf(adjustment to snapped)))
@@ -233,7 +273,7 @@ class AdaptiveRecommender(private val renderer: CandidateRenderer) : Recommendat
                 var best = start
                 for ((band, direction) in mixBands(start.stats.image, intent)) {
                     val from = best
-                    best = search(from, listOf(direction * MIX_LIMIT * style.reach)) { value ->
+                    best = search(from, listOf(direction * MIX_LIMIT)) { value ->
                         val amount = value.roundToInt().toFloat()
                         if (amount == 0f) from
                         else trial(from.change + Change(hsl = mapOf(band to HslShift(saturation = amount))))
@@ -241,6 +281,7 @@ class AdaptiveRecommender(private val renderer: CandidateRenderer) : Recommendat
                 }
                 best
             }
+            RecommendationKind.VIGNETTE, RecommendationKind.FADE -> start
         }
     }
 
@@ -304,7 +345,8 @@ class AdaptiveRecommender(private val renderer: CandidateRenderer) : Recommendat
     private fun describe(
         kind: RecommendationKind, change: Change, relevance: Float, before: RenderStats, after: RenderStats,
     ): Recommendation {
-        val wording = Wording.of(kind, change.adjustments, change.hsl, before, after)
+        val wording = if (relevance == LOOK_RELEVANCE) Wording.styled(change.adjustments, change.hsl)
+        else Wording.of(kind, change.adjustments, change.hsl, before, after)
         return Recommendation(
             kind, wording.name, wording.issue, wording.explanation, change.adjustments, change.hsl, relevance,
         )
@@ -321,7 +363,8 @@ class AdaptiveRecommender(private val renderer: CandidateRenderer) : Recommendat
 
     companion object {
         /** Raise when candidates, scores or wording change, so saved suggestions are redone. */
-        const val VERSION = 3
+        const val VERSION = 4
+        private const val LOOK_RELEVANCE = 0.55f
         private const val MIN_PROBLEM = 0.012f
         private const val MIN_SOLVED = 0.008f
         private const val MAX_NEEDED = 0.03f

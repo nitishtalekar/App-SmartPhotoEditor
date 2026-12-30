@@ -20,12 +20,8 @@ import kotlin.math.min
  * what the photo appears to intend, and the user decides.
  */
 
-/**
- * The knobs that make one look differ from another. [Look.SUGGESTED] and [Look.BALANCED] are
- * close to the defaults. All numbers are engineering judgements.
- */
+/** The targets and weights the corrections are searched with. All numbers are engineering judgements. */
 data class Style(
-    val look: Look,
     val medianLow: Float = 0.36f,
     val medianHigh: Float = 0.62f,
     val whitePoint: Float = 0.94f,
@@ -41,35 +37,7 @@ data class Style(
     val castKeep: Float = 0.3f,
     /** Cost of changing the photo at all. */
     val restraint: Float = 1f,
-    /** Scales every candidate magnitude. */
-    val reach: Float = 1f,
-    val kinds: Set<RecommendationKind> = RecommendationKind.entries.toSet(),
-) {
-    companion object {
-        fun of(look: Look): Style = when (look) {
-            Look.SUGGESTED -> Style(look)
-            Look.SUBTLE -> Style(look, restraint = 2.5f, reach = 0.55f, castKeep = 0.55f)
-            Look.NATURAL -> Style(
-                look, medianLow = 0.34f, spreadLow = 0.55f, castKeep = 0.55f, restraint = 1.5f, reach = 0.8f,
-                kinds = RecommendationKind.entries.toSet() -
-                    setOf(RecommendationKind.COLOR_MIX, RecommendationKind.CLARITY),
-            )
-            Look.BALANCED -> Style(
-                look, medianLow = 0.39f, medianHigh = 0.60f, whitePoint = 0.96f, blackPoint = 0.03f,
-                spreadLow = 0.65f, chroma = 20f, localContrastGain = 1.22f, castKeep = 0.2f, restraint = 0.6f,
-            )
-            Look.DETAIL -> Style(
-                look, localContrastGain = 1.45f, localContrastCap = 0.10f, acutance = 1.8f, restraint = 0.6f,
-            )
-            Look.COLOR -> Style(look, chroma = 28f, restraint = 0.6f, reach = 1.15f, castKeep = 0.4f)
-            Look.DRAMATIC -> Style(
-                look, medianLow = 0.30f, medianHigh = 0.52f, whitePoint = 0.97f, blackPoint = 0.015f,
-                spreadLow = 0.80f, spreadHigh = 0.93f, localContrastGain = 1.5f, localContrastCap = 0.10f,
-                restraint = 0.35f, reach = 1.2f, castKeep = 0.45f,
-            )
-        }
-    }
-}
+)
 
 /** What the photo appears to intend, fixed before any candidate is tried. */
 data class Intent(

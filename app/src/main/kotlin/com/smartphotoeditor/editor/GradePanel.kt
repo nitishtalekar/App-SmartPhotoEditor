@@ -123,9 +123,9 @@ fun GradePanel(
 /** Corrections and grade are independent layers, rendered in that order. */
 @Composable
 private fun Layers(edit: EditState, grading: GradeController) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = Space.s)) {
-        LayerSwitch("Corrections", edit.correctionsEnabled, true, grading::setCorrectionsEnabled, Modifier.weight(1f))
-        LayerSwitch("Grade", edit.activeGrade != null, edit.grade != null, grading::setGradeEnabled, Modifier.weight(1f))
+    Column(Modifier.fillMaxWidth().padding(horizontal = Space.s)) {
+        LayerSwitch("Corrections", edit.correctionsEnabled, true, grading::setCorrectionsEnabled, Modifier.fillMaxWidth())
+        LayerSwitch("Grade", edit.activeGrade != null, edit.grade != null, grading::setGradeEnabled, Modifier.fillMaxWidth())
     }
 }
 

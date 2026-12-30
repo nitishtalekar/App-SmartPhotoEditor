@@ -30,7 +30,7 @@ class RecommendTest {
         RecommendationKind.COLOR_MIX, "Mix", "", "", hsl = mapOf(HslBand.BLUE to HslShift(saturation = 20f)), relevance = 0.5f,
     )
     private val suggested = Plan(Look.SUGGESTED, listOf(exposure, shadows, mix))
-    private val dramatic = Plan(Look.DRAMATIC, listOf(item(RecommendationKind.CONTRAST, Adjustment.CONTRAST to 40f)))
+    private val dramatic = Plan(Look.DEEP, listOf(item(RecommendationKind.CONTRAST, Adjustment.CONTRAST to 40f)))
 
     private val base = EditState().with(Adjustment.SHADOWS, 10f).with(Adjustment.FADE, 5f)
     private val start = SmartSession(base, base, listOf(suggested, dramatic))
@@ -71,7 +71,7 @@ class RecommendTest {
 
     @Test fun switchingLooksReplacesTheOldOne() {
         val (session, edit) = start.select(base, on(RecommendationKind.EXPOSURE, RecommendationKind.SHADOWS))
-        val next = session.select(edit, Selection(Look.DRAMATIC, setOf(RecommendationKind.CONTRAST))).second
+        val next = session.select(edit, Selection(Look.DEEP, setOf(RecommendationKind.CONTRAST))).second
         assertEquals(base.with(Adjustment.CONTRAST, 40f), next)
     }
 
@@ -89,11 +89,6 @@ class RecommendTest {
         val reset = after.select(edit, Selection()).second
         assertEquals(-0.5f, reset[Adjustment.EXPOSURE], 0.001f)
         assertEquals(10f, reset[Adjustment.SHADOWS], 0.001f)
-    }
-
-    @Test fun dismissedItemsAreNotApplied() {
-        val selection = on(RecommendationKind.EXPOSURE).copy(dismissed = setOf(RecommendationKind.EXPOSURE))
-        assertEquals(base, start.select(base, selection).second)
     }
 
     @Test fun savedSuggestionsRoundTrip() {

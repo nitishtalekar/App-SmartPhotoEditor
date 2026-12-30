@@ -116,7 +116,7 @@ fun EditorScreen(model: EditorViewModel, export: ExportViewModel, onBack: () -> 
                     Box(modifier) {
                         PreviewArea(
                             engine = model.engine,
-                            edit = grading.peek ?: smart.peek ?: state.edit,
+                            edit = grading.peek ?: state.edit,
                             upright = upright,
                             interactive = state.draft != null,
                             cropping = section == Section.EDIT && tool == Tool.CROP,
@@ -163,7 +163,6 @@ fun EditorScreen(model: EditorViewModel, export: ExportViewModel, onBack: () -> 
                                             LaunchedEffect(Unit) { model.smart.open() }
                                             SmartPanel(
                                                 smart, state.history.present, model.smart,
-                                                onFineTune = { tool = it; section = Section.EDIT },
                                                 modifier = tall,
                                             )
                                         }

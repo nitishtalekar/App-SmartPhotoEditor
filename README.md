@@ -11,12 +11,12 @@ grading. Later versions will understand what is in a photo and learn your prefer
 ## Current implementation (V4)
 
 - **Grade (new):** suggested grades computed from each photo's own tones and colours, plus 20
-  hand-written looks to browse, each fitted to the photo. Any of them can be held to preview, set from 0 to 150% and customised with colour wheels, curves, selective
+  hand-written looks to browse, each fitted to the photo. Any of them can be set from 0 to 150% and customised with colour wheels, curves, selective
   HSL and finishing controls. Customised
   looks can be saved as presets. Corrections and grade switch on and off independently.
 - **Enhance:** corrections found by trying adjustments on the photo itself, each with the
-  problem it addresses, a plain explanation, strength, on/off switch, 0–150% intensity and
-  hold-to-preview. Several complete looks are shown as real renders. Nothing applies until asked;
+  problem it addresses, a plain explanation, strength, on/off switch and 0–150% intensity.
+  Several complete looks are shown as real renders. Nothing applies until asked;
   applied suggestions are ordinary, undoable edits that the manual controls show.
 - **Analyse:** a plain-language description of the photo, things worth checking with how sure
   the app is, histograms, dominant colours, and exposure, contrast, colour, detail and noise
@@ -235,8 +235,9 @@ ProxyRenderer ◄────────┘        try · measure · score · r
 
 | Piece | Where | Role |
 |---|---|---|
-| `AdaptiveRecommender` | `core/model/recommend` | Candidate generation, search, looks |
-| `Scorer`, `Criterion`, `Style` | `core/model/recommend/Scoring.kt` | Modular penalties and the per-look targets |
+| `AdaptiveRecommender` | `core/model/recommend` | Candidate generation and the search for corrections |
+| `Looks` | `core/model/recommend/Looks.kt` | The looks beyond the corrections |
+| `Scorer`, `Criterion`, `Style` | `core/model/recommend/Scoring.kt` | Modular penalties and their targets |
 | `Statistics`, `DetailRegions` | `core/model/recommend/RenderStats.kt` | Measures rendered candidates; pure Kotlin |
 | `Composer`, `SmartSession` | `core/model/recommend/Recommendation.kt` | Applying, intensity, reset, respecting manual edits |
 | `ProxyRenderer` | `core/render` | Reduced-size candidate renders through `EditRenderer` |
@@ -258,8 +259,8 @@ ProxyRenderer ◄────────┘        try · measure · score · r
 4. **Accept** only if the kind's own problem shrinks enough (15% of it, never asking more than a
    fixed amount) and the total score improves. Otherwise nothing is suggested.
 5. **Back off:** if all accepted items together cause harm, all are reduced to 80%, up to twice.
-6. **Repeat for each look** with different targets. A look that barely differs from an earlier one
-   is dropped. Renders are cached by edit, so looks share candidates.
+6. **Build the looks** on top of the corrected photo (below). A look that barely differs from an
+   earlier one is dropped. Renders are cached by edit.
 
 Order handles interactions: each step is measured with the earlier corrections already applied, and
 no two kinds write the same control.
@@ -286,10 +287,21 @@ judgements, not fitted to opinions.
 
 ### Looks
 
-Suggested (what the measurements support), Subtle, Natural, Balanced, Detail, Color and Dramatic.
-They are different targets run through the same search, not filters, so they differ from photo to
-photo and may be missing when they would add nothing. "Professional" from the brief is not a
-separate look; it would have duplicated Balanced.
+**Suggested** is the corrections above and nothing else. The other looks start from it, each with
+its own intent, and appear only where the photo has room. Controls with a target are turned on
+trial renders until the picture reaches it, or until clipping or oversaturation would rise.
+
+| Look | Offered when | Main moves |
+|---|---|---|
+| Bright | Not already bright, not deliberately dark | Midtones and shadows up toward targets, lifted blacks, softer contrast |
+| Dramatic | Not already very dark | Darker midtones, wider tonal spread, clarity, shaded edges |
+| Vivid | Not grey or already strong in color | Chroma up by a share of its own; the main and accent colors of the palette |
+| Warm | Not already warm | Temperature until the picture is clearly warmer |
+| Cool | Not already cold | Temperature the other way, quieter color, deeper blues |
+| Matte | Enough tonal range to spare | Fade, softer contrast and texture, quieter color |
+| Crisp | Little noise | Local contrast toward a target, sharpening, open shadows |
+
+The targets come from the photo's own measurements; how far each look leans is a design judgement.
 
 ### Applying
 
@@ -358,11 +370,16 @@ each channel varies, where the light falls) and computes a grade for each approa
 
 | Approach | Offered when | Computed from the photo |
 |---|---|---|
-| Refined light | Always | Curve from the percentiles; tints reinforce the ones present |
-| Colour separation | There is colour to work with | Leading hue against its opposite; band hue shifts by distance |
-| Harmony | One hue holds most of the colour | Other bands drawn toward that hue |
-| Deep or airy mood | Always | Direction from the midtones; tints from the highlights; vignette from centre light |
-| Black and white | Grey, muted or contrasty photos | Channel mix from where the photo varies most; curve from its range |
+| Clean & Clear | Always | Curve from the percentiles; color cast mostly removed; vibrance by how muted it is |
+| Two-color split | There is color to work with | Leading hue against its opposite; band hue shifts by distance |
+| Color Pop | Color is not already strong | Bands that are present, by how much room chroma has |
+| Golden Glow | Not already warm, flat or mostly foliage | Amber by how far the light is from warm |
+| Blue Hour | Not already cold | Cold push by the warmth it has to overturn |
+| Deep & Moody | Not already very dark | Midtones pulled down, tints from the highlights, vignette from center light |
+| Light & Airy | Not flat or already bright | Midtones and blacks lifted by the headroom |
+| Faded Film | Not flat | Tinted from the palette's second color; muted by the chroma present |
+| Color accent | A second color exists | That palette color kept, the rest drained |
+| Black & White | Always | Channel mix from where the photo varies most; curve from its range |
 
 Each design is rendered, eased while it damages the picture, strengthened if it barely shows, and
 dropped if it repeats another. The approaches and how far each leans are design judgements.

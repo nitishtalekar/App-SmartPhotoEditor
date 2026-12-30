@@ -11,6 +11,8 @@ import kotlinx.serialization.Serializable
 enum class RecommendationKind {
     EXPOSURE, WHITE_BALANCE, COLOR_CAST, HIGHLIGHTS, SHADOWS, LEVELS, TONAL_BALANCE, CONTRAST,
     VIBRANCE, SATURATION, COLOR_MIX, CLARITY, NOISE_REDUCTION, SHARPENING,
+    /** Effects belong to looks only; no correction is searched for them. */
+    VIGNETTE, FADE,
 }
 
 /**
@@ -33,12 +35,13 @@ data class Recommendation(
 @Serializable
 enum class Look(val label: String, val description: String) {
     SUGGESTED("Suggested", "The corrections this photo's measurements support"),
-    SUBTLE("Subtle", "The same direction, applied lightly"),
-    NATURAL("Natural", "Keeps the light and color mood, skips local effects"),
-    BALANCED("Balanced", "A fuller correction of tone and color"),
-    DETAIL("Detail", "Favors texture, clarity and clean edges"),
-    COLOR("Color", "Favors richer color"),
-    DRAMATIC("Dramatic", "Deeper darks and stronger separation"),
+    BRIGHT("Bright", "Light and open, with soft contrast"),
+    DEEP("Dramatic", "Darker, with strong contrast and a shaded edge"),
+    COLOR("Vivid", "Richer color, led by this photo's palette"),
+    WARM("Warm", "Amber light with gentle shadows"),
+    COOL("Cool", "Clean, blue-leaning light"),
+    SOFT("Matte", "Faded blacks and quiet color"),
+    CRISP("Crisp", "Texture, clarity and clean edges"),
 }
 
 @Serializable
@@ -50,7 +53,6 @@ data class Selection(
     val look: Look = Look.SUGGESTED,
     val enabled: Set<RecommendationKind> = emptySet(),
     val intensity: Map<RecommendationKind, Float> = emptyMap(),
-    val dismissed: Set<RecommendationKind> = emptySet(),
 ) {
     fun intensity(kind: RecommendationKind): Float = intensity[kind] ?: 1f
 
@@ -64,7 +66,7 @@ object Composer {
     /** [base] with the enabled items of [plan] added at their chosen strength. */
     fun compose(base: EditState, plan: Plan?, selection: Selection): EditState {
         var state = base
-        plan?.items?.filter { it.kind in selection.enabled && it.kind !in selection.dismissed }?.forEach {
+        plan?.items?.filter { it.kind in selection.enabled }?.forEach {
             state = add(state, it, selection.intensity(it.kind))
         }
         return state
