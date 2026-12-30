@@ -27,7 +27,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,13 +64,14 @@ import com.smartphotoeditor.model.grade.Grade
 import com.smartphotoeditor.model.grade.GradeCatalog
 import com.smartphotoeditor.model.grade.GradeStyle
 import com.smartphotoeditor.model.grade.ToneRange
+import com.smartphotoeditor.ui.AppSlider
 import com.smartphotoeditor.ui.Choice
 import com.smartphotoeditor.ui.Space
 import kotlin.math.roundToInt
 
 private enum class Shelf(val label: String) { SUGGESTED("Suggested"), ALL("All looks"), MINE("My presets"), ADJUST("Adjust") }
 
-private enum class Section(val label: String) { WHEELS("Wheels"), TONE("Tone"), COLOR("Color"), HSL("HSL"), FINISH("Finish") }
+private enum class GradeSection(val label: String) { WHEELS("Wheels"), TONE("Tone"), COLOR("Color"), HSL("HSL"), FINISH("Finish") }
 
 /** The creative layer: looks rendered from this photo, and the controls behind each one. */
 @Composable
@@ -248,7 +248,7 @@ private fun IntensitySlider(grade: Grade, grading: GradeController) {
 
 @Composable
 private fun Adjust(state: GradeUiState, grade: Grade, grading: GradeController, curveHeight: Dp) {
-    var section by rememberSaveable { mutableStateOf(Section.WHEELS) }
+    var section by rememberSaveable { mutableStateOf(GradeSection.WHEELS) }
     var naming by rememberSaveable { mutableStateOf(false) }
     val style = grade.style
     val saved = state.style(style.id)
@@ -259,14 +259,14 @@ private fun Adjust(state: GradeUiState, grade: Grade, grading: GradeController, 
         TextButton({ naming = true }) { Text("Save preset") }
     }
     Strip {
-        Section.entries.forEach { item -> Choice(item.label, item == section, { section = item }) }
+        GradeSection.entries.forEach { item -> Choice(item.label, item == section, { section = item }) }
     }
     when (section) {
-        Section.WHEELS -> Wheels(grade, grading)
-        Section.TONE -> Tone(style, grading, curveHeight)
-        Section.COLOR -> Colour(style, grading)
-        Section.HSL -> Selective(style, grading)
-        Section.FINISH -> Finish(style, grading)
+        GradeSection.WHEELS -> Wheels(grade, grading)
+        GradeSection.TONE -> Tone(style, grading, curveHeight)
+        GradeSection.COLOR -> Colour(style, grading)
+        GradeSection.HSL -> Selective(style, grading)
+        GradeSection.FINISH -> Finish(style, grading)
     }
     Row(
         Modifier
@@ -484,7 +484,7 @@ private fun Labeled(
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.width(96.dp), style = MaterialTheme.typography.labelMedium)
-        Slider(
+        AppSlider(
             value = value.coerceIn(range.start, range.endInclusive),
             onValueChange = onChange,
             onValueChangeFinished = onFinished,

@@ -20,8 +20,14 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** The four destinations of the bottom bar. */
+enum class Section(val label: String) {
+    ENHANCE("Enhance"), GRADE("Grade"), ANALYSE("Analyse"), EDIT("Edit")
+}
+
+/** The manual tools inside [Section.EDIT]. */
 enum class Tool(val label: String) {
-    ENHANCE("Enhance"), GRADE("Grade"), ANALYZE("Analyze"), CROP("Crop"), LIGHT("Light"), COLOR("Color"), EFFECTS("Effects"), DETAIL("Detail"), CURVE("Curve"), MIX("Mix")
+    CROP("Crop"), LIGHT("Light"), COLOR("Color"), EFFECTS("Effects"), DETAIL("Detail"), CURVE("Curve"), MIX("Mix")
 }
 
 sealed interface AnalysisState {
@@ -95,9 +101,9 @@ class EditorViewModel(private val projectId: String, private val app: AppContain
             _analysis.value = try {
                 AnalysisState.Ready(app.analysis.profile(original))
             } catch (e: IOException) {
-                AnalysisState.Failed(e.message ?: "This photo could not be analyzed.")
+                AnalysisState.Failed(e.message ?: "This photo could not be analysed.")
             } catch (e: OutOfMemoryError) {
-                AnalysisState.Failed("Not enough memory to analyze this photo.")
+                AnalysisState.Failed("Not enough memory to analyse this photo.")
             }
         }
     }

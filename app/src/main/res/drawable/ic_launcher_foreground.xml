@@ -3,6 +3,6 @@
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
     <path android:strokeColor="#EDEDED" android:strokeWidth="4" android:fillColor="#00000000"
         android:pathData="M36,36h36v36h-36z" />
-    <path android:strokeColor="#E8A33D" android:strokeWidth="4" android:strokeLineCap="round"
+    <path android:strokeColor="#A9B4FF" android:strokeWidth="4" android:strokeLineCap="round"
         android:fillColor="#00000000" android:pathData="M42,66C54,66 54,42 66,42" />
 </vector>

@@ -18,7 +18,7 @@ grading. Later versions will understand what is in a photo and learn your prefer
   problem it addresses, a plain explanation, strength, on/off switch, 0–150% intensity and
   hold-to-preview. Several complete looks are shown as real renders. Nothing applies until asked;
   applied suggestions are ordinary, undoable edits that the manual controls show.
-- **Analyze:** a plain-language description of the photo, things worth checking with how sure
+- **Analyse:** a plain-language description of the photo, things worth checking with how sure
   the app is, histograms, dominant colours, and exposure, contrast, colour, detail and noise
   measurements. It reads the original and changes nothing.
 
@@ -160,7 +160,7 @@ original ─► upright decode (≤4096) ─► area downscale to 2048 ─► de
                                              └─► 1024 ─► tone and colour statistics
                                       Measurements ─► ProfileInterpreter ─► ImageProfile
                                                                               │
-                                        ProfileNarrator (words) ─► Analyze panel
+                                        ProfileNarrator (words) ─► Analyse panel
 ```
 
 | Piece | Where | Role |
@@ -171,7 +171,7 @@ original ─► upright decode (≤4096) ─► area downscale to 2048 ─► de
 | `OpenCvImageAnalyzer` | `core/analysis` | `ImageAnalyzer<ImageProfile>`; runs on a background dispatcher |
 | `AnalysisRepository` | `core/analysis` | One analysis at a time; caches `analysis.json` in the project folder |
 
-Analysis starts the first time the Analyze panel is opened. The cache is reused until the original
+Analysis starts the first time the Analyse panel is opened. The cache is reused until the original
 file or `ImageProfile.VERSION` changes. **Raise `VERSION` whenever an algorithm or threshold
 changes.** Deleting a project deletes its cache.
 

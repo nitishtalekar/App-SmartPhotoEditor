@@ -2,6 +2,7 @@ package com.smartphotoeditor.editor
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -18,10 +19,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,6 +50,7 @@ import com.smartphotoeditor.model.recommend.Look
 import com.smartphotoeditor.model.recommend.Recommendation
 import com.smartphotoeditor.model.recommend.RecommendationKind
 import com.smartphotoeditor.model.recommend.Selection
+import com.smartphotoeditor.ui.AppSlider
 import com.smartphotoeditor.ui.Space
 import kotlin.math.roundToInt
 
@@ -237,7 +237,14 @@ private fun Suggestion(
     smart: SmartController,
     onFineTune: (Tool) -> Unit,
 ) {
-    HorizontalDivider(Modifier.padding(horizontal = Space.m), color = MaterialTheme.colorScheme.outlineVariant)
+    // One rounded block per suggestion: the header and, when open, its details.
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = Space.xs)
+            .clip(MaterialTheme.shapes.medium)
+            .background(MaterialTheme.colorScheme.surfaceContainer),
+    ) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -254,15 +261,14 @@ private fun Suggestion(
         }
         Switch(on, { smart.toggle(item.kind) }, Modifier.semantics { contentDescription = item.name })
     }
-    if (!open) return
-    Column(Modifier.padding(horizontal = Space.m).padding(bottom = Space.s)) {
+    if (open) Column(Modifier.padding(horizontal = Space.m).padding(bottom = Space.s)) {
         Text(item.explanation, style = MaterialTheme.typography.bodyMedium)
         Muted("${strength(item.relevance)} · ${parameters(item, intensity)}", Modifier.padding(top = Space.xs))
         if (overridden) {
             Muted("You've set this control yourself, so it stays as you left it.", Modifier.padding(top = Space.xs))
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Slider(
+            AppSlider(
                 value = intensity,
                 onValueChange = { smart.setIntensity(item.kind, (it * 20).roundToInt() / 20f) },
                 onValueChangeFinished = smart::commitIntensity,
@@ -283,6 +289,7 @@ private fun Suggestion(
             TextButton({ onFineTune(manualTool(item)) }) { Text("Fine-tune") }
             TextButton({ smart.dismiss(item.kind) }) { Text("Dismiss") }
         }
+    }
     }
 }
 

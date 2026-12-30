@@ -1,5 +1,12 @@
 package com.smartphotoeditor.editor
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -7,16 +14,26 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -28,14 +45,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -45,6 +66,7 @@ import com.smartphotoeditor.export.ExportViewModel
 import com.smartphotoeditor.model.AdjustmentCategory
 import com.smartphotoeditor.ui.AppIconButton
 import com.smartphotoeditor.ui.AppIcons
+import com.smartphotoeditor.ui.LocalCanvasColor
 import com.smartphotoeditor.ui.Message
 import com.smartphotoeditor.ui.Space
 
@@ -55,6 +77,8 @@ fun EditorScreen(model: EditorViewModel, export: ExportViewModel, onBack: () -> 
     val analysis by model.analysis.collectAsStateWithLifecycle()
     val smart by model.smart.state.collectAsStateWithLifecycle()
     val grading by model.grading.state.collectAsStateWithLifecycle()
+    // No section is open at first: the photo gets the screen until something is asked for.
+    var section by rememberSaveable { mutableStateOf<Section?>(null) }
     var tool by rememberSaveable { mutableStateOf(Tool.LIGHT) }
     var split by rememberSaveable { mutableStateOf(false) }
     var exporting by rememberSaveable { mutableStateOf(false) }
@@ -64,9 +88,13 @@ fun EditorScreen(model: EditorViewModel, export: ExportViewModel, onBack: () -> 
     val project = state.project
     val upright = state.uprightSize
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding()) {
+    BackHandler(enabled = section != null) { section = null }
+
+    Column(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+    ) {
         TopBar(
-            title = project?.name.orEmpty(),
             state = state,
             split = split,
             onBack = onBack,
@@ -91,12 +119,12 @@ fun EditorScreen(model: EditorViewModel, export: ExportViewModel, onBack: () -> 
                             edit = grading.peek ?: smart.peek ?: state.edit,
                             upright = upright,
                             interactive = state.draft != null,
-                            cropping = tool == Tool.CROP,
+                            cropping = section == Section.EDIT && tool == Tool.CROP,
                             splitCompare = split,
                             onCropChange = { crop -> model.preview { it.copy(geometry = it.geometry.copy(crop = crop)) } },
                             onCropCommit = model::commit,
                             modifier = Modifier.fillMaxSize(),
-                            before = grading.pinned.takeIf { tool == Tool.GRADE },
+                            before = grading.pinned.takeIf { section == Section.GRADE },
                         )
                         renderError?.let {
                             Text(
@@ -109,51 +137,59 @@ fun EditorScreen(model: EditorViewModel, export: ExportViewModel, onBack: () -> 
                     }
                 }
                 val controls: @Composable (Modifier) -> Unit = { modifier ->
-                    Column(modifier.background(MaterialTheme.colorScheme.surface)) {
-                        val panel = Modifier.fillMaxWidth().then(
-                            if (landscape) Modifier.weight(1f).verticalScroll(rememberScrollState()) else Modifier,
-                        )
-                        Box(panel) {
-                            val edit = state.edit
-                            when (tool) {
-                                Tool.ENHANCE -> {
-                                    LaunchedEffect(Unit) { model.smart.open() }
-                                    SmartPanel(
-                                        smart, state.history.present, model.smart,
-                                        onFineTune = { tool = it },
-                                        modifier = if (landscape) Modifier else
-                                            Modifier.height(analysisHeight).verticalScroll(rememberScrollState()),
-                                    )
+                    // The canvas shows through behind the sheet's rounded corners.
+                    Box(modifier.background(LocalCanvasColor.current)) {
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .then(if (landscape) Modifier.fillMaxHeight() else Modifier)
+                                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                                .background(MaterialTheme.colorScheme.surface)
+                                .navigationBarsPadding(),
+                        ) {
+                            val scroll = key(section, tool) { rememberScrollState() }
+                            val panel = Modifier.fillMaxWidth().then(
+                                if (landscape) Modifier.weight(1f).verticalScroll(scroll) else Modifier.animateContentSize(),
+                            )
+                            // Landscape scrolls the whole panel already.
+                            val tall = if (landscape) Modifier else Modifier.height(analysisHeight).verticalScroll(scroll)
+                            Box(panel) {
+                                val edit = state.edit
+                                Box(Modifier.padding(top = if (section == null) 0.dp else Space.s)) {
+                                    when (section) {
+                                        null -> Unit
+                                        Section.ENHANCE -> {
+                                            LaunchedEffect(Unit) { model.smart.open() }
+                                            SmartPanel(
+                                                smart, state.history.present, model.smart,
+                                                onFineTune = { tool = it; section = Section.EDIT },
+                                                modifier = tall,
+                                            )
+                                        }
+                                        Section.GRADE -> {
+                                            // Corrections and framing decide what the looks are rendered from.
+                                            LaunchedEffect(state.history.present.copy(grade = null)) { model.grading.refresh() }
+                                            GradePanel(grading, edit, model.grading, curveHeight, modifier = tall)
+                                        }
+                                        Section.ANALYSE -> {
+                                            LaunchedEffect(Unit) { model.analyze() }
+                                            AnalysisPanel(analysis, onRetry = model::analyze, modifier = tall)
+                                        }
+                                        Section.EDIT -> when (tool) {
+                                            Tool.LIGHT -> AdjustmentPanel(AdjustmentCategory.LIGHT, edit, model)
+                                            Tool.COLOR -> AdjustmentPanel(AdjustmentCategory.COLOR, edit, model)
+                                            Tool.EFFECTS -> AdjustmentPanel(AdjustmentCategory.EFFECTS, edit, model)
+                                            Tool.DETAIL -> AdjustmentPanel(AdjustmentCategory.DETAIL, edit, model)
+                                            Tool.CURVE -> CurvePanel(edit, model, curveHeight)
+                                            Tool.MIX -> MixPanel(edit, model)
+                                            Tool.CROP -> CropPanel(edit, upright, model)
+                                        }
+                                    }
                                 }
-                                Tool.GRADE -> {
-                                    // Corrections and framing decide what the looks are rendered from.
-                                    LaunchedEffect(state.history.present.copy(grade = null)) { model.grading.refresh() }
-                                    GradePanel(
-                                        grading, edit, model.grading, curveHeight,
-                                        modifier = if (landscape) Modifier else
-                                            Modifier.height(analysisHeight).verticalScroll(rememberScrollState()),
-                                    )
-                                }
-                                Tool.ANALYZE -> {
-                                    LaunchedEffect(Unit) { model.analyze() }
-                                    // Landscape scrolls the whole panel already.
-                                    AnalysisPanel(
-                                        analysis,
-                                        onRetry = model::analyze,
-                                        modifier = if (landscape) Modifier else
-                                            Modifier.height(analysisHeight).verticalScroll(rememberScrollState()),
-                                    )
-                                }
-                                Tool.LIGHT -> AdjustmentPanel(AdjustmentCategory.LIGHT, edit, model)
-                                Tool.COLOR -> AdjustmentPanel(AdjustmentCategory.COLOR, edit, model)
-                                Tool.EFFECTS -> AdjustmentPanel(AdjustmentCategory.EFFECTS, edit, model)
-                                Tool.DETAIL -> AdjustmentPanel(AdjustmentCategory.DETAIL, edit, model)
-                                Tool.CURVE -> CurvePanel(edit, model, curveHeight)
-                                Tool.MIX -> MixPanel(edit, model)
-                                Tool.CROP -> CropPanel(edit, upright, model)
                             }
+                            if (section == Section.EDIT) EditTools(tool) { tool = it }
+                            SectionBar(section) { section = it.takeIf { next -> next != section } }
                         }
-                        ToolBar(tool) { tool = it }
                     }
                 }
 
@@ -179,7 +215,6 @@ fun EditorScreen(model: EditorViewModel, export: ExportViewModel, onBack: () -> 
 
 @Composable
 private fun TopBar(
-    title: String,
     state: EditorUiState,
     split: Boolean,
     onBack: () -> Unit,
@@ -193,13 +228,7 @@ private fun TopBar(
     val ready = state.project != null
     Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = Space.xs), verticalAlignment = Alignment.CenterVertically) {
         AppIconButton(AppIcons.Back, "Back to library", onBack)
-        Text(
-            title,
-            Modifier.weight(1f),
-            style = MaterialTheme.typography.titleMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Spacer(Modifier.weight(1f))
         AppIconButton(AppIcons.Undo, "Undo", onUndo, enabled = state.history.canUndo)
         AppIconButton(AppIcons.Redo, "Redo", onRedo, enabled = state.history.canRedo)
         AppIconButton(
@@ -207,7 +236,7 @@ private fun TopBar(
             if (split) "Turn off split comparison" else "Compare with original",
             onSplit,
             enabled = ready,
-            tint = if (split) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Unspecified,
+            tint = if (split) MaterialTheme.colorScheme.primary else Color.Unspecified,
         )
         Box {
             AppIconButton(AppIcons.More, "More options", { menu = true }, enabled = ready)
@@ -219,47 +248,102 @@ private fun TopBar(
                 )
             }
         }
-        Button(onExport, enabled = ready, shape = MaterialTheme.shapes.medium, modifier = Modifier.padding(end = Space.xs)) {
+        Button(onExport, enabled = ready, modifier = Modifier.padding(end = Space.xs)) {
             Text("Export")
         }
     }
 }
 
+/** The second row under Edit: every manual tool, in equal shares. */
 @Composable
-private fun ToolBar(selected: Tool, onSelect: (Tool) -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth().height(64.dp)) {
-        // Equal shares; on narrow screens the bar scrolls rather than squeezing touch targets.
+private fun EditTools(selected: Tool, onSelect: (Tool) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = Space.s).padding(horizontal = Space.s)) {
+        // On narrow screens the row scrolls rather than squeezing touch targets.
         val itemWidth = (maxWidth / Tool.entries.size).coerceAtLeast(48.dp)
-        Row(Modifier.fillMaxSize().horizontalScroll(rememberScrollState())) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
             Tool.entries.forEach { tool ->
-                val color =
-                    if (tool == selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                val active = tool == selected
+                val fill by animateColorAsState(if (active) colors.primaryContainer else Color.Transparent, label = "toolFill")
                 Column(
-                    Modifier.width(itemWidth).fillMaxHeight().selectable(tool == selected, role = Role.Tab) { onSelect(tool) },
+                    Modifier
+                        .width(itemWidth)
+                        .heightIn(min = 56.dp)
+                        .clip(MaterialTheme.shapes.medium)
+                        .selectable(active, role = Role.Tab) { onSelect(tool) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Box(
-                        Modifier.background(
-                            if (tool == selected) MaterialTheme.colorScheme.surfaceContainerHighest else androidx.compose.ui.graphics.Color.Transparent,
-                            MaterialTheme.shapes.large,
-                        ).padding(horizontal = 12.dp, vertical = 4.dp),
-                    ) {
-                        val icon = when (tool) {
-                            Tool.ENHANCE -> AppIcons.Enhance
-                            Tool.GRADE -> AppIcons.Grade
-                            Tool.ANALYZE -> AppIcons.Analyze
-                            Tool.CROP -> AppIcons.Crop
-                            Tool.LIGHT -> AppIcons.Light
-                            Tool.COLOR -> AppIcons.Color
-                            Tool.EFFECTS -> AppIcons.Effects
-                            Tool.DETAIL -> AppIcons.Detail
-                            Tool.CURVE -> AppIcons.Curve
-                            Tool.MIX -> AppIcons.Mix
-                        }
-                        Icon(icon, null, Modifier.size(22.dp), tint = color)
+                    val icon = when (tool) {
+                        Tool.CROP -> AppIcons.Crop
+                        Tool.LIGHT -> AppIcons.Light
+                        Tool.COLOR -> AppIcons.Color
+                        Tool.EFFECTS -> AppIcons.Effects
+                        Tool.DETAIL -> AppIcons.Detail
+                        Tool.CURVE -> AppIcons.Curve
+                        Tool.MIX -> AppIcons.Mix
                     }
-                    Text(tool.label, style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1)
+                    Box(Modifier.size(36.dp).background(fill, CircleShape), contentAlignment = Alignment.Center) {
+                        Icon(icon, null, Modifier.size(20.dp), tint = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant)
+                    }
+                    Text(
+                        tool.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (active) colors.onSurface else colors.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** The bottom bar. One highlight slides between the sections. */
+@Composable
+private fun SectionBar(selected: Section?, onSelect: (Section) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    BoxWithConstraints(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = Space.s)
+            .background(colors.surfaceContainer, CircleShape)
+            .padding(Space.xs),
+    ) {
+        val itemWidth = maxWidth / Section.entries.size
+        // Remembered so the highlight fades out where it was when a section is closed.
+        var position by rememberSaveable { mutableIntStateOf(selected?.ordinal ?: 0) }
+        if (selected != null) position = selected.ordinal
+        val offset by animateDpAsState(itemWidth * position, spring(stiffness = Spring.StiffnessMediumLow), label = "highlight")
+        val alpha by animateFloatAsState(if (selected == null) 0f else 1f, label = "highlightAlpha")
+        Box(
+            Modifier
+                .offset(x = offset)
+                .width(itemWidth)
+                .height(56.dp)
+                .alpha(alpha)
+                .background(colors.primaryContainer, CircleShape),
+        )
+        Row(Modifier.fillMaxWidth()) {
+            Section.entries.forEach { section ->
+                val active = section == selected
+                val tint = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant
+                Column(
+                    Modifier
+                        .width(itemWidth)
+                        .height(56.dp)
+                        .clip(CircleShape)
+                        .selectable(active, role = Role.Tab) { onSelect(section) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    val icon = when (section) {
+                        Section.ENHANCE -> AppIcons.Enhance
+                        Section.GRADE -> AppIcons.Grade
+                        Section.ANALYSE -> AppIcons.Analyze
+                        Section.EDIT -> AppIcons.Edit
+                    }
+                    Icon(icon, null, Modifier.size(22.dp), tint = tint)
+                    Text(section.label, style = MaterialTheme.typography.labelMedium, color = tint, maxLines = 1)
                 }
             }
         }

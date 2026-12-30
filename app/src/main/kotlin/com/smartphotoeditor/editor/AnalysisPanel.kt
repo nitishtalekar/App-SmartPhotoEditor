@@ -60,7 +60,7 @@ fun AnalysisPanel(state: AnalysisState, onRetry: () -> Unit, modifier: Modifier 
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                Text("Analyzing the photo…", Modifier.padding(start = Space.m))
+                Text("Analysing the photo…", Modifier.padding(start = Space.m))
             }
             is AnalysisState.Failed -> {
                 Text(state.message, Modifier.padding(top = Space.m), color = MaterialTheme.colorScheme.error)

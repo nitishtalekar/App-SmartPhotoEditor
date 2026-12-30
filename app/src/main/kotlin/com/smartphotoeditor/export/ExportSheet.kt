@@ -23,7 +23,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -46,6 +45,7 @@ import com.smartphotoeditor.model.ExportSpec
 import com.smartphotoeditor.model.ImageFormat
 import com.smartphotoeditor.model.MetadataPolicy
 import com.smartphotoeditor.model.PixelSize
+import com.smartphotoeditor.ui.AppSlider
 import com.smartphotoeditor.ui.Segmented
 import com.smartphotoeditor.ui.Space
 
@@ -99,7 +99,7 @@ fun ExportSheet(model: ExportViewModel, project: Project, edit: EditState, uprig
             if (current.format == ImageFormat.JPEG) {
                 Column {
                     Text("Quality ${current.jpegQuality}", style = MaterialTheme.typography.bodyMedium)
-                    Slider(
+                    AppSlider(
                         current.jpegQuality.toFloat(), { spec = current.copy(jpegQuality = it.toInt()) }, valueRange = 60f..100f,
                     )
                 }
@@ -136,8 +136,7 @@ fun ExportSheet(model: ExportViewModel, project: Project, edit: EditState, uprig
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                 OutlinedButton(
-                    { model.share(project, edit, current) }, Modifier.weight(1f), enabled = !working,
-                    shape = MaterialTheme.shapes.medium,
+                    { model.share(project, edit, current) }, Modifier.weight(1f), enabled = !working
                 ) { Text("Share") }
                 Button(
                     {
@@ -147,7 +146,7 @@ fun ExportSheet(model: ExportViewModel, project: Project, edit: EditState, uprig
                         if (needsPermission) permission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
                         else model.save(project, edit, current)
                     },
-                    Modifier.weight(1f), enabled = !working, shape = MaterialTheme.shapes.medium,
+                    Modifier.weight(1f), enabled = !working,
                 ) { Text("Save to device") }
             }
         }

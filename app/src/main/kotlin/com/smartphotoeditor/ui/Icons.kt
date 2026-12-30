@@ -13,6 +13,8 @@ object AppIcons {
     val Enhance = icon("Enhance", "M10,4l1.8,5.2L17,11l-5.2,1.8L10,18l-1.8,-5.2L3,11l5.2,-1.8Z M18,3v5 M15.5,5.5h5 M18,16v4 M16,18h4")
     val Grade = icon("Grade", "M12,3a9,9 0,1 0,0.1 0Z M12,3V21 M12,8H19.5 M12,12H21 M12,16H19.5")
     val Analyze = icon("Analyze", "M4,20H20 M6,20V13 M10,20V5 M14,20V10 M18,20V15")
+    val Edit = icon("Edit", "M4,20l1,-4L16,5a2.1,2.1 0,0 1,3 3L8,19Z M14,7l3,3")
+    val Photo = icon("Photo", "M4,5H20V19H4Z M4,16l5,-5l5,5l2,-2l4,4 M15.5,9v0.1")
     val Back = icon("Back", "M19,12H5 M11,6l-6,6l6,6")
     val Undo = icon("Undo", "M9,8H15a5,5 0,0 1,0 10H9 M9,4L5,8l4,4")
     val Redo = icon("Redo", "M15,8H9a5,5 0,0 0,0 10H15 M15,4l4,4l-4,4")

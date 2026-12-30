@@ -16,9 +16,11 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -32,6 +34,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,6 +50,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -54,7 +58,6 @@ import com.smartphotoeditor.data.Project
 import com.smartphotoeditor.ui.AppIconButton
 import com.smartphotoeditor.ui.AppIcons
 import com.smartphotoeditor.ui.LocalCanvasColor
-import com.smartphotoeditor.ui.Message
 import com.smartphotoeditor.ui.Space
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -80,8 +83,10 @@ fun HomeScreen(model: HomeViewModel, onOpen: (String) -> Unit, onSettings: () ->
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 title = { Text("Library", style = MaterialTheme.typography.headlineMedium) },
                 actions = { AppIconButton(AppIcons.Settings, "Settings", onSettings) },
             )
@@ -92,7 +97,7 @@ fun HomeScreen(model: HomeViewModel, onOpen: (String) -> Unit, onSettings: () ->
                     onClick = { menu = true },
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
-                    shape = MaterialTheme.shapes.large,
+                    shape = CircleShape,
                     icon = { Icon(AppIcons.Plus, "Import photo") }, // the button clears its text from semantics
                     text = { Text("Import photo") },
                 )
@@ -114,12 +119,12 @@ fun HomeScreen(model: HomeViewModel, onOpen: (String) -> Unit, onSettings: () ->
             val list = projects
             when {
                 list == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                list.isEmpty() -> Message("No photos yet.\nImport a JPEG or PNG you have taken to start editing. Your original is never changed.")
+                list.isEmpty() -> EmptyLibrary()
                 else -> LazyVerticalGrid(
                     columns = GridCells.Adaptive(156.dp),
-                    contentPadding = PaddingValues(start = Space.s, end = Space.s, top = Space.s, bottom = 96.dp),
-                    horizontalArrangement = Arrangement.spacedBy(Space.s),
-                    verticalArrangement = Arrangement.spacedBy(Space.s),
+                    contentPadding = PaddingValues(start = Space.m, end = Space.m, top = Space.s, bottom = 96.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     items(list, key = { it.id }) { project ->
                         ProjectTile(project, thumbnailVersion, { onOpen(project.id) }, { renaming = project }, { deleting = project })
@@ -177,6 +182,27 @@ fun HomeScreen(model: HomeViewModel, onOpen: (String) -> Unit, onSettings: () ->
 }
 
 @Composable
+private fun EmptyLibrary() {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        Modifier.fillMaxSize().padding(Space.xl),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(88.dp).background(colors.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(AppIcons.Photo, null, Modifier.size(36.dp), tint = colors.onPrimaryContainer)
+        }
+        Text("No photos yet", Modifier.padding(top = Space.l), style = MaterialTheme.typography.titleLarge)
+        Text(
+            "Import a JPEG or PNG you have taken to start editing. Your original is never changed.",
+            Modifier.padding(top = Space.s),
+            textAlign = TextAlign.Center,
+            color = colors.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
 private fun ProjectTile(project: Project, thumbnailVersion: Int, onOpen: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val thumbnail by produceState<ImageBitmap?>(null, project.id, thumbnailVersion) {
@@ -184,12 +210,12 @@ private fun ProjectTile(project: Project, thumbnailVersion: Int, onOpen: () -> U
     }
     Column {
         Box(
-            Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.small)
+            Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.large)
                 .background(LocalCanvasColor.current)
                 .clickable(onClickLabel = "Edit ${project.name}", role = Role.Button, onClick = onOpen),
         ) {
             thumbnail?.let {
-                Image(it, project.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                Image(it, project.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {

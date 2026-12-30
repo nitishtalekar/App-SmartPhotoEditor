@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -29,7 +30,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 
 /**
- * A lens-ring style dial: the scale slides under a fixed needle. The amber bar measures how far
+ * A lens-ring style dial: the scale slides under a fixed needle. The accent bar measures how far
  * the value is from neutral. Dragging is relative, so it can start anywhere; it pauses on zero.
  * Double-tap resets.
  */
@@ -115,18 +116,18 @@ fun RulerDial(
             val h = if (major) 16.dp.toPx() else 9.dp.toPx()
             drawLine(
                 colors.onSurfaceVariant.copy(alpha = fade * if (major) 0.9f else 0.55f),
-                Offset(x, size.height / 2 - h / 2), Offset(x, size.height / 2 + h / 2), 1.dp.toPx(),
+                Offset(x, size.height / 2 - h / 2), Offset(x, size.height / 2 + h / 2), 1.5.dp.toPx(), StrokeCap.Round,
             )
         }
         val zero = center - value * pixelsPerUnit
         if (zero in 0f..size.width) drawCircle(colors.onSurface, 2.5.dp.toPx(), Offset(zero, 6.dp.toPx()))
         if (value != 0f) {
             val from = zero.coerceIn(0f, size.width)
-            drawLine(colors.primary, Offset(from, size.height - 5.dp.toPx()), Offset(center, size.height - 5.dp.toPx()), 3.dp.toPx())
+            drawLine(colors.primary, Offset(from, size.height - 5.dp.toPx()), Offset(center, size.height - 5.dp.toPx()), 3.dp.toPx(), StrokeCap.Round)
         }
         drawLine(
             if (value != 0f) colors.primary else colors.onSurface,
-            Offset(center, 8.dp.toPx()), Offset(center, size.height - 8.dp.toPx()), 2.dp.toPx(),
+            Offset(center, 8.dp.toPx()), Offset(center, size.height - 8.dp.toPx()), 3.dp.toPx(), StrokeCap.Round,
         )
     }
 }
