@@ -53,6 +53,7 @@ fun EditorScreen(model: EditorViewModel, export: ExportViewModel, onBack: () -> 
     val state by model.state.collectAsStateWithLifecycle()
     val renderError by model.engine.error.collectAsStateWithLifecycle()
     val analysis by model.analysis.collectAsStateWithLifecycle()
+    val smart by model.smart.state.collectAsStateWithLifecycle()
     var tool by rememberSaveable { mutableStateOf(Tool.LIGHT) }
     var split by rememberSaveable { mutableStateOf(false) }
     var exporting by rememberSaveable { mutableStateOf(false) }
@@ -71,7 +72,7 @@ fun EditorScreen(model: EditorViewModel, export: ExportViewModel, onBack: () -> 
             onUndo = model::undo,
             onRedo = model::redo,
             onSplit = { split = !split },
-            onResetAll = { model.apply { it.resetGeometry().copy(adjustments = emptyMap(), hsl = emptyMap(), curves = emptyMap()) } },
+            onResetAll = model::resetAll,
             onExport = { exporting = true },
         )
         when {
@@ -86,7 +87,7 @@ fun EditorScreen(model: EditorViewModel, export: ExportViewModel, onBack: () -> 
                     Box(modifier) {
                         PreviewArea(
                             engine = model.engine,
-                            edit = state.edit,
+                            edit = smart.peek ?: state.edit,
                             upright = upright,
                             interactive = state.draft != null,
                             cropping = tool == Tool.CROP,
@@ -113,6 +114,15 @@ fun EditorScreen(model: EditorViewModel, export: ExportViewModel, onBack: () -> 
                         Box(panel) {
                             val edit = state.edit
                             when (tool) {
+                                Tool.ENHANCE -> {
+                                    LaunchedEffect(Unit) { model.smart.open() }
+                                    SmartPanel(
+                                        smart, state.history.present, model.smart,
+                                        onFineTune = { tool = it },
+                                        modifier = if (landscape) Modifier else
+                                            Modifier.height(analysisHeight).verticalScroll(rememberScrollState()),
+                                    )
+                                }
                                 Tool.ANALYZE -> {
                                     LaunchedEffect(Unit) { model.analyze() }
                                     // Landscape scrolls the whole panel already.
@@ -225,6 +235,7 @@ private fun ToolBar(selected: Tool, onSelect: (Tool) -> Unit) {
                         ).padding(horizontal = 12.dp, vertical = 4.dp),
                     ) {
                         val icon = when (tool) {
+                            Tool.ENHANCE -> AppIcons.Enhance
                             Tool.ANALYZE -> AppIcons.Analyze
                             Tool.CROP -> AppIcons.Crop
                             Tool.LIGHT -> AppIcons.Light

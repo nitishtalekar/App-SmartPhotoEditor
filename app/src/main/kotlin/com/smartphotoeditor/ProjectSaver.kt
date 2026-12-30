@@ -4,8 +4,10 @@ import android.graphics.Bitmap
 import android.util.Log
 import com.smartphotoeditor.data.Project
 import com.smartphotoeditor.data.ProjectRepository
+import com.smartphotoeditor.data.SuggestionStore
 import com.smartphotoeditor.imaging.PhotoSource
 import com.smartphotoeditor.model.EditState
+import com.smartphotoeditor.model.recommend.SmartSession
 import com.smartphotoeditor.render.OfflineRenderer
 import java.io.File
 import java.io.IOException
@@ -24,7 +26,7 @@ import kotlinx.coroutines.sync.withLock
  * Writes that must finish even if the user has already left the editor, so they run in an
  * application-lifetime scope. The mutexes keep them in the order they were requested.
  */
-class ProjectSaver(private val repository: ProjectRepository) {
+class ProjectSaver(private val repository: ProjectRepository, private val suggestions: SuggestionStore) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val editLock = Mutex()
     private val thumbnailLock = Mutex()
@@ -35,6 +37,10 @@ class ProjectSaver(private val repository: ProjectRepository) {
 
     fun saveEdit(id: String, edit: EditState) {
         scope.launch { editLock.withLock { repository.saveEdit(id, edit) } }
+    }
+
+    fun saveSuggestions(original: File, session: SmartSession) {
+        scope.launch { suggestions.write(original, session) }
     }
 
     fun updateThumbnail(project: Project, edit: EditState) {

@@ -4,13 +4,17 @@ A native Android editor for photographs you take yourself. It runs entirely on t
 
 ## Product vision
 
-Turn your own photographs into professionally edited ones. V1 built the editor, V2 adds analysis
-that describes a photo. Later versions will suggest corrections, generate adaptive colour grades and
-learn your preferences.
+Turn your own photographs into professionally edited ones. V1 built the editor, V2 added analysis
+that describes a photo, V3 suggests corrections from that analysis. Later versions will generate
+adaptive colour grades and learn your preferences.
 
-## Current implementation (V2)
+## Current implementation (V3)
 
-- **Analyze (new):** a plain-language description of the photo, things worth checking with how sure
+- **Enhance (new):** corrections found by trying adjustments on the photo itself, each with the
+  problem it addresses, a plain explanation, strength, on/off switch, 0–150% intensity and
+  hold-to-preview. Several complete looks are shown as real renders. Nothing applies until asked;
+  applied suggestions are ordinary, undoable edits that the manual controls show.
+- **Analyze:** a plain-language description of the photo, things worth checking with how sure
   the app is, histograms, dominant colours, and exposure, contrast, colour, detail and noise
   measurements. It reads the original and changes nothing.
 
@@ -27,7 +31,8 @@ learn your preferences.
   policy, save to `Pictures/SmartPhotoEditor`, share sheet.
 - **Settings:** light / dark / system theme, export defaults, licences.
 
-No AI, recommendations, automatic corrections or grading. No internet permission, accounts, ads or tracking.
+No AI models or colour grading, and nothing is changed automatically. No internet permission, accounts,
+ads or tracking.
 
 ## Prerequisites
 
@@ -44,7 +49,7 @@ libraries; the app itself never uses the network.
 ```bash
 ./gradlew assembleDebug                # one APK per processor type, see below
 ./gradlew :core:model:test             # JVM tests
-./gradlew connectedDebugAndroidTest    # shader, analysis, export and persistence tests (device needed)
+./gradlew connectedDebugAndroidTest    # shader, analysis, suggestion, export and persistence tests (device)
 ./gradlew lintDebug
 adb install -r app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
 ```
@@ -211,6 +216,78 @@ Deliberate restraint:
 - Backlighting is inferred from position alone and never rates above 60%; haze never above 50%.
 - No scene or subject recognition. Nothing claims to know what is in the picture.
 
+## Recommendations
+
+```
+ImageProfile (intent) ─┐
+current EditState ─────┼─► AdaptiveRecommender ─► Plans (one per look) ─► Selection ─► EditState
+ProxyRenderer ◄────────┘        try · measure · score · refine
+```
+
+| Piece | Where | Role |
+|---|---|---|
+| `AdaptiveRecommender` | `core/model/recommend` | Candidate generation, search, looks |
+| `Scorer`, `Criterion`, `Style` | `core/model/recommend/Scoring.kt` | Modular penalties and the per-look targets |
+| `Statistics`, `DetailRegions` | `core/model/recommend/RenderStats.kt` | Measures rendered candidates; pure Kotlin |
+| `Composer`, `SmartSession` | `core/model/recommend/Recommendation.kt` | Applying, intensity, reset, respecting manual edits |
+| `ProxyRenderer` | `core/render` | Reduced-size candidate renders through `EditRenderer` |
+| `SuggestionStore` | `core/data` | `suggestions.json` beside the original |
+| `SmartController`, `SmartPanel` | `app/editor` | State and UI |
+
+### Algorithm
+
+1. **Intent** is fixed from the profile: deliberate low key (dark but with bright points, or not
+   flagged as underexposed), high key, monochrome, cast confidence, noise.
+2. **Render the starting edit:** the whole frame at 384 px, plus the smoothest and busiest squares
+   at preview resolution (up to 256 px), where noise and edges are still visible. Vignette and
+   grain are left out of trials so they are not read as faults.
+3. **For each kind, in order** (exposure, white balance, tint, highlights, shadows, black and white
+   points, midtones, contrast, vibrance, saturation, per-colour mix, clarity, noise, sharpening):
+   skip it if its own problem is absent; render several strengths on top of what has been accepted
+   so far; score each; also try 0.75× and 1.25× of the best.
+4. **Accept** only if the kind's own problem shrinks enough (15% of it, never asking more than a
+   fixed amount) and the total score improves. Otherwise nothing is suggested.
+5. **Back off:** if all accepted items together cause harm, all are reduced to 80%, up to twice.
+6. **Repeat for each look** with different targets. A look that barely differs from an earlier one
+   is dropped. Renders are cached by edit, so looks share candidates.
+
+Order handles interactions: each step is measured with the earlier corrections already applied, and
+no two kinds write the same control.
+
+### Scoring
+
+Cost = goals + guards + restraint; lower is better.
+
+- **Goals** (distance from a comfortable range): middle brightness, white and black points,
+  near-white and near-black area, tonal spread, colour cast, colourfulness, oversaturation,
+  per-hue bands, local contrast, noise, edge crispness. Weights and formulas are in `Scorer`.
+- **Guards** (harm compared with the start): new highlight, shadow and channel clipping, new
+  saturation, amplified noise, lost edge detail, harsh contrast, colour shift without a cast.
+- **Restraint:** a price on how far controls and brightness move.
+- **Intent bends targets:** brightness is nudged at most part of the way; night, moody and very
+  dark, richly coloured scenes are not lifted; monochrome gets no colour changes; white balance and
+  tint need at least 40% cast confidence, are skipped when foliage or magenta subjects fill much of
+  the frame, and remove a share that follows the confidence. Very crisp photos are not sharpened.
+  Each control has a maximum.
+
+These are technical proxies, not a measure of beauty. All targets and weights are engineering
+judgements, not fitted to opinions.
+
+### Looks
+
+Suggested (what the measurements support), Subtle, Natural, Balanced, Detail, Color and Dramatic.
+They are different targets run through the same search, not filters, so they differ from photo to
+photo and may be missing when they would add nothing. "Professional" from the brief is not a
+separate look; it would have duplicated Balanced.
+
+### Applying
+
+Suggestions store changes relative to the edit they were evaluated on (the base), so switching,
+re-applying or changing intensity never stacks. A control the user has since moved by hand is never
+overwritten (three-way merge). Undo and redo restore the matching switches. **Re-evaluate** starts
+again from the current edit. **Raise `AdaptiveRecommender.VERSION` when candidates, scores or
+wording change.**
+
 ## Editing parameters
 
 All are 0 when neutral. Range is −100…100 unless stated.
@@ -240,9 +317,11 @@ All are 0 when neutral. Range is −100…100 unless stated.
 ## Extending
 
 `core/model/Engines.kt` defines `ImageAnalyzer` (implemented by `OpenCvImageAnalyzer`) and
-`RecommendationEngine` (not implemented). A recommendation engine would take an `ImageProfile` and
-return `EditProposal`s. Applying one with `EditorViewModel.apply(proposal.apply)` makes it an
-ordinary undoable edit that the manual controls show and can change.
+`RecommendationEngine` (implemented by `AdaptiveRecommender`).
+
+A new kind of suggestion needs: a `RecommendationKind` entry (its position is its turn in the
+search), a `Goal` with a `Criterion`, candidates and a limit in `AdaptiveRecommender`, wording, and
+a test in `RecommendationTest`.
 
 A new measurement needs: a field in `ImageProfile.kt`, its computation in `core/analysis`, a test on
 a synthetic image, and a higher `ImageProfile.VERSION`.
@@ -305,8 +384,8 @@ bundled fonts, images or LUTs.
 | Version | Scope |
 |---|---|
 | V1 | Core photo editor |
-| **V2** | Image analysis engine (this) |
-| V3 | Intelligent recommendations and automatic enhancement |
+| V2 | Image analysis engine |
+| **V3** | Intelligent recommendations and automatic enhancement (this) |
 | V4 | Professional adaptive colour grading |
 | V5 | On-device semantic image understanding and selective editing |
 | V6 | Personalised photographic intelligence |

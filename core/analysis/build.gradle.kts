@@ -25,6 +25,7 @@ dependencies {
     implementation(project(":core:imaging"))
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.opencv)
+    androidTestImplementation(project(":core:render"))
     androidTestImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.junit)

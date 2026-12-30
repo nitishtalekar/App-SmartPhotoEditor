@@ -21,7 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 enum class Tool(val label: String) {
-    ANALYZE("Analyze"), CROP("Crop"), LIGHT("Light"), COLOR("Color"), EFFECTS("Effects"), DETAIL("Detail"), CURVE("Curve"), MIX("Mix")
+    ENHANCE("Enhance"), ANALYZE("Analyze"), CROP("Crop"), LIGHT("Light"), COLOR("Color"), EFFECTS("Effects"), DETAIL("Detail"), CURVE("Curve"), MIX("Mix")
 }
 
 sealed interface AnalysisState {
@@ -48,6 +48,7 @@ class EditorViewModel(private val projectId: String, private val app: AppContain
     private val _state = MutableStateFlow(EditorUiState())
     val state: StateFlow<EditorUiState> = _state.asStateFlow()
     val engine = PreviewEngine()
+    val smart = SmartController(viewModelScope, app, this)
     private val _analysis = MutableStateFlow<AnalysisState>(AnalysisState.Idle)
     val analysis: StateFlow<AnalysisState> = _analysis.asStateFlow()
     private var proxy: PreviewImage? = null
@@ -116,12 +117,19 @@ class EditorViewModel(private val projectId: String, private val app: AppContain
 
     fun undo() {
         _state.update { it.copy(history = it.history.undo(), draft = null) }
+        smart.onHistoryMoved()
         save()
     }
 
     fun redo() {
         _state.update { it.copy(history = it.history.redo(), draft = null) }
+        smart.onHistoryMoved()
         save()
+    }
+
+    fun resetAll() {
+        smart.forget()
+        apply { it.resetGeometry().copy(adjustments = emptyMap(), hsl = emptyMap(), curves = emptyMap()) }
     }
 
     private fun save() {

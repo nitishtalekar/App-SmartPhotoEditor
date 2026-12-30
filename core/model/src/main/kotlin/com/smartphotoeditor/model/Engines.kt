@@ -1,11 +1,14 @@
 package com.smartphotoeditor.model
 
+import com.smartphotoeditor.model.recommend.Suggestions
+import kotlinx.coroutines.flow.Flow
+
 /*
- * Engine contracts. Analysis (V2) is implemented in core:analysis; recommendation is a later
- * version and has no implementation or UI yet.
+ * Engine contracts. Analysis is implemented in core:analysis, recommendation in
+ * model.recommend.
  *
- * An engine reads pixels, never writes them. It can only propose an EditState, which the editor
- * commits to history like any manual change, so it stays visible and undoable.
+ * An engine reads pixels, never writes them. It can only propose parameter changes, which the
+ * editor commits to history like any manual change, so they stay visible and undoable.
  */
 
 /**
@@ -24,8 +27,10 @@ fun interface ImageAnalyzer<R> {
     suspend fun analyze(image: AnalysisImage): R
 }
 
-data class EditProposal(val title: String, val reason: String, val apply: (EditState) -> EditState)
-
+/**
+ * Reads an analysis and the current edit, and emits suggestions as they are found. Implemented by
+ * [com.smartphotoeditor.model.recommend.AdaptiveRecommender].
+ */
 fun interface RecommendationEngine<A> {
-    suspend fun recommend(analysis: A, current: EditState): List<EditProposal>
+    fun recommend(analysis: A, current: EditState): Flow<Suggestions>
 }
