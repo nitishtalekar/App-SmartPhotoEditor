@@ -86,8 +86,8 @@ class AdaptiveRecommender(private val renderer: CandidateRenderer) : Recommendat
         val scorer = Scorer(style, intent, start, base)
         var state = base
         val items = mutableListOf<Recommendation>()
-        for (kind in RecommendationKind.entries) {
-            if (kind !in style.kinds) continue
+        for (kind in order(intent)) {
+            if (kind !in style.kinds || items.any { it.kind == kind }) continue
             val before = stats(state)
             if (!applies(kind, intent, profile, style, before)) continue
             val primary = goals(kind)
@@ -128,6 +128,16 @@ class AdaptiveRecommender(private val renderer: CandidateRenderer) : Recommendat
         }
         return Plan(style.look, backOff(base, items, scorer))
     }
+
+    /**
+     * A photo already known to be noisy is cleaned first, so that later brightening and contrast
+     * are judged by how much grain they bring back. Noise keeps its usual turn near the end too,
+     * for grain that only shows once those steps have been made.
+     */
+    private fun order(intent: Intent): List<RecommendationKind> =
+        if (intent.noisy) {
+            listOf(RecommendationKind.NOISE_REDUCTION) + RecommendationKind.entries
+        } else RecommendationKind.entries
 
     /** Corrections that are each safe can still add up; if together they do harm, all are eased. */
     private suspend fun backOff(base: EditState, items: List<Recommendation>, scorer: Scorer): List<Recommendation> {
@@ -173,9 +183,7 @@ class AdaptiveRecommender(private val renderer: CandidateRenderer) : Recommendat
     ): Boolean = when (kind) {
         // Foliage and flowers tint a frame without the light doing so.
         RecommendationKind.WHITE_BALANCE, RecommendationKind.COLOR_CAST ->
-            !intent.monochrome && intent.castConfidence >= MIN_CAST_CONFIDENCE && profile.measurements.color.hueBands
-                .filter { it.band == HslBand.GREEN || it.band == HslBand.MAGENTA }
-                .none { it.fraction > SUBJECT_HUE }
+            !intent.monochrome && intent.castConfidence >= MIN_CAST_CONFIDENCE && !coloredSubject(profile)
         RecommendationKind.EXPOSURE, RecommendationKind.TONAL_BALANCE, RecommendationKind.SHADOWS -> !intent.lowKey
         RecommendationKind.VIBRANCE -> !intent.monochrome
         RecommendationKind.NOISE_REDUCTION ->
@@ -184,10 +192,19 @@ class AdaptiveRecommender(private val renderer: CandidateRenderer) : Recommendat
         RecommendationKind.SHARPENING -> {
             val width = profile.measurements.detail.sharpestEdgeWidth
             val widest = if (style.look == Look.DETAIL) 3f else 2.5f
-            val crispest = if (style.look == Look.DETAIL) 0.5f else 0.7f
+            val crispest = if (style.look == Look.DETAIL) 0.7f else 1f
             width != null && width > crispest && width < widest && now.detail.noise < 6f
         }
         else -> true
+    }
+
+    /** Green and magenta rarely come from the light; much of either points to the subject. */
+    private fun coloredSubject(profile: ImageProfile): Boolean {
+        fun share(band: HslBand) = profile.measurements.color.hueBands.firstOrNull { it.band == band }?.fraction ?: 0f
+        val green = share(HslBand.GREEN)
+        // Sunlit foliage spreads across the yellow and green bands.
+        val foliage = green > 0.12f && green + share(HslBand.YELLOW) > 0.45f
+        return foliage || green > SUBJECT_HUE || share(HslBand.MAGENTA) > SUBJECT_HUE
     }
 
     private fun candidates(kind: RecommendationKind, now: RenderStats, intent: Intent): List<Change> {
@@ -212,8 +229,8 @@ class AdaptiveRecommender(private val renderer: CandidateRenderer) : Recommendat
             RecommendationKind.VIBRANCE -> steps(Adjustment.VIBRANCE, 8f, 14f, 21f, 28f)
             RecommendationKind.SATURATION -> steps(Adjustment.SATURATION, -5f, -10f, -16f)
             RecommendationKind.COLOR_MIX -> mixCandidates(now.image, intent)
-            RecommendationKind.CLARITY -> steps(Adjustment.CLARITY, 6f, 11f, 17f, 24f)
-            RecommendationKind.NOISE_REDUCTION -> steps(Adjustment.NOISE_REDUCTION, 15f, 26f, 38f, 52f)
+            RecommendationKind.CLARITY -> steps(Adjustment.CLARITY, 5f, 9f, 13f, 18f)
+            RecommendationKind.NOISE_REDUCTION -> steps(Adjustment.NOISE_REDUCTION, 18f, 32f, 48f, 66f)
             RecommendationKind.SHARPENING -> steps(Adjustment.SHARPNESS, 10f, 18f, 27f, 36f)
         }.map { if (it.adjustments.values.all { v -> v == 0f } && it.hsl.isEmpty()) Change() else it }
     }
@@ -268,7 +285,7 @@ class AdaptiveRecommender(private val renderer: CandidateRenderer) : Recommendat
 
     companion object {
         /** Raise when candidates, scores or wording change, so saved suggestions are redone. */
-        const val VERSION = 1
+        const val VERSION = 2
         private const val MIN_PROBLEM = 0.012f
         private const val MIN_SOLVED = 0.008f
         private const val MAX_NEEDED = 0.03f
@@ -282,8 +299,8 @@ class AdaptiveRecommender(private val renderer: CandidateRenderer) : Recommendat
             Adjustment.EXPOSURE to 1.2f, Adjustment.TEMPERATURE to 30f, Adjustment.TINT to 16f,
             Adjustment.HIGHLIGHTS to 65f, Adjustment.SHADOWS to 52f, Adjustment.WHITES to 40f,
             Adjustment.BLACKS to 40f, Adjustment.BRIGHTNESS to 18f, Adjustment.CONTRAST to 40f,
-            Adjustment.VIBRANCE to 30f, Adjustment.SATURATION to 18f, Adjustment.CLARITY to 26f,
-            Adjustment.NOISE_REDUCTION to 55f, Adjustment.SHARPNESS to 40f,
+            Adjustment.VIBRANCE to 30f, Adjustment.SATURATION to 18f, Adjustment.CLARITY to 20f,
+            Adjustment.NOISE_REDUCTION to 75f, Adjustment.SHARPNESS to 40f,
         )
         private const val MIN_DIFFERENCE = 0.1f
     }

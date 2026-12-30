@@ -95,7 +95,8 @@ class RecommendationTest {
         assertTrue(balance.adjustments.getValue(Adjustment.TEMPERATURE) < 0f)
         val before = measure(file, EditState()).image
         val after = measure(file, found.applied()).image
-        assertTrue("cast ${before.cast} -> ${after.cast}", after.cast < before.cast * 0.75f)
+        // Removal follows the confidence in the cast, so part of it is meant to stay.
+        assertTrue("cast ${before.cast} -> ${after.cast}", after.cast < before.cast * 0.85f)
         assertTrue(after.castB > -4f)
     }
 
@@ -108,13 +109,15 @@ class RecommendationTest {
         val kinds = found.suggested().items.map { it.kind }
         assertTrue(kinds.toString(), RecommendationKind.NOISE_REDUCTION in kinds)
         assertTrue(RecommendationKind.SHARPENING !in kinds)
-        assertTrue(measure(file, found.applied()).detail.noise < measure(file, EditState()).detail.noise * 0.75f)
+        val before = measure(file, EditState()).detail.noise
+        val after = measure(file, found.applied()).detail.noise
+        assertTrue("noise $before -> $after", after < before * 0.75f)
     }
 
     @Test fun wellExposedNeutralPhotoNeedsLittle() {
         val found = suggest(photo("good") { x, y, _ -> scene(x, y, 8, 245) })
         val kinds = found.suggested().items.map { it.kind }
-        assertTrue(kinds.toString(), kinds.size <= 2)
+        assertTrue(found.suggested().items.toString(), kinds.size <= 2)
     }
 
     @Test fun monochromeGetsNoColourChanges() {

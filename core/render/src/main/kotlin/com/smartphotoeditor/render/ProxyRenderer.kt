@@ -37,7 +37,11 @@ class ProxyRenderer(private val source: PhotoSource) : CandidateRenderer, AutoCl
         val egl = EglCore()
         val renderer = EditRenderer()
         val target = RenderTarget(GLES30.GL_RGBA8)
-        val large = upload(source.decodeProxy(PreviewEngine.FULL_EDGE))
+        private var largeProxy: Proxy? = null
+
+        /** Only corrections need full-resolution detail, so grading never pays for it. */
+        val large: Proxy
+            get() = largeProxy ?: upload(source.decodeProxy(PreviewEngine.FULL_EDGE)).also { largeProxy = it }
         val small = upload(source.decodeProxy(SMALL_EDGE))
 
         init {
@@ -71,7 +75,7 @@ class ProxyRenderer(private val source: PhotoSource) : CandidateRenderer, AutoCl
         fun release() {
             renderer.release()
             target.release()
-            Gl.deleteTexture(large.texture)
+            largeProxy?.let { Gl.deleteTexture(it.texture) }
             Gl.deleteTexture(small.texture)
             egl.close()
         }
@@ -111,6 +115,10 @@ class ProxyRenderer(private val source: PhotoSource) : CandidateRenderer, AutoCl
         }
         Rendered(whole(gpu, edit, CANDIDATE_EDGE), detail(smooth), detail(busy))
     }
+
+    /** A reduced render of [edit] as pixels, for judging grades. */
+    suspend fun frame(edit: EditState, longEdge: Int = CANDIDATE_EDGE): Frame =
+        withContext(dispatcher) { whole(gpu(), edit, longEdge) }
 
     /** A small upright picture of [edit], for choosing between looks. */
     suspend fun thumbnail(edit: EditState, longEdge: Int = CANDIDATE_EDGE): Bitmap = withContext(dispatcher) {

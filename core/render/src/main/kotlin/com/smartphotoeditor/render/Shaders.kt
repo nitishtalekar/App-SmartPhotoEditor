@@ -237,7 +237,7 @@ void main() {
 }
 """
 
-    /** Output sharpening, fade, vignette and grain. */
+    /** Output sharpening (a correction), then the creative grade, then fade, vignette and grain. */
     const val FINISH = HEADER + """
 uniform sampler2D uImage;
 uniform vec2 uTileOrigin;
@@ -247,6 +247,8 @@ uniform float uRadius;
 uniform float uFade;
 uniform float uVignette;
 uniform float uGrain;
+uniform sampler2D uLut;
+uniform float uGrade;
 out vec4 color;
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 
@@ -255,6 +257,23 @@ float hash(ivec2 p) {
     h = (h ^ (h >> 13)) * 1274126177u;
     h ^= h >> 16;
     return float(h & 65535u) / 65535.0;
+}
+// Trilinear by hand: hardware filter weights are coarse and differ between GPUs.
+// The table is a strip of blue slices: x is red + blue * size, y is green.
+vec3 entry(int r, int g, int b, int size) {
+    return texelFetch(uLut, ivec2(r + b * size, g), 0).rgb;
+}
+vec3 grade(vec3 c) {
+    int size = textureSize(uLut, 0).y;
+    vec3 p = c * float(size - 1);
+    ivec3 i = min(ivec3(p), ivec3(size - 2));
+    ivec3 j = i + 1;
+    vec3 f = p - vec3(i);
+    vec3 a = mix(entry(i.r, i.g, i.b, size), entry(j.r, i.g, i.b, size), f.r);
+    vec3 b = mix(entry(i.r, j.g, i.b, size), entry(j.r, j.g, i.b, size), f.r);
+    vec3 d = mix(entry(i.r, i.g, j.b, size), entry(j.r, i.g, j.b, size), f.r);
+    vec3 e = mix(entry(i.r, j.g, j.b, size), entry(j.r, j.g, j.b, size), f.r);
+    return mix(mix(a, b, f.g), mix(d, e, f.g), f.b);
 }
 float noise(vec2 p) {
     ivec2 i = ivec2(floor(p));
@@ -279,6 +298,7 @@ void main() {
         detail *= smoothstep(0.002, 0.012, abs(detail));
         c = clamp(c + clamp(detail * uSharpness * 2.0, -0.25, 0.25), 0.0, 1.0);
     }
+    if (uGrade > 0.0) c = clamp(mix(c, grade(c), uGrade), 0.0, 1.0);
     c = uFade * 0.14 + c * (1.0 - uFade * 0.20);
 
     vec2 p = gl_FragCoord.xy + uTileOrigin;

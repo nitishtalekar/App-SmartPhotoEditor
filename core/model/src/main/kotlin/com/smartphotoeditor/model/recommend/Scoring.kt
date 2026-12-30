@@ -122,14 +122,15 @@ class Scorer(private val style: Style, private val intent: Intent, private val b
     private val whiteTarget = if (intent.lowKey) b.p995 else style.whitePoint
     private val spreadLow = if (intent.lowKey) min(style.spreadLow, b.spread * 1.1f) else style.spreadLow
     // The less certain the cast, the more of it stays.
+    private val noiseTarget = if (intent.noisy) 1.2f else 2.5f
     private val castAllowed = b.cast * (1f - intent.castConfidence * (1f - style.castKeep))
 
     val goals: List<Criterion> = listOf(
         Criterion(Goal.BRIGHTNESS, 3f) { max(0f, medianLow - it.image.median) + max(0f, it.image.median - medianHigh) },
         Criterion(Goal.WHITE_POINT, 0.6f) { max(0f, whiteTarget - it.image.p995) },
         Criterion(Goal.BLACK_POINT, 0.6f) { max(0f, it.image.p005 - style.blackPoint) },
-        Criterion(Goal.HIGHLIGHTS, 1f) { max(0f, it.image.nearWhite - 0.04f) },
-        Criterion(Goal.SHADOWS, 0.5f) { if (intent.lowKey) 0f else max(0f, it.image.deepShadow - 0.22f) },
+        Criterion(Goal.HIGHLIGHTS, 1f) { max(0f, it.image.nearWhite - 0.1f) },
+        Criterion(Goal.SHADOWS, 0.5f) { if (intent.lowKey) 0f else max(0f, it.image.deepShadow - 0.3f) },
         Criterion(Goal.SPREAD, 1f) {
             max(0f, spreadLow - it.image.spread) + max(0f, it.image.spread - style.spreadHigh)
         },
@@ -139,7 +140,9 @@ class Scorer(private val style: Style, private val intent: Intent, private val b
         Criterion(Goal.BANDS, 2f) { s -> HslBand.entries.sumOf { bandPenalty(s.image, it).toDouble() }.toFloat() },
         Criterion(Goal.LOCAL_CONTRAST, 5f) { max(0f, localTarget - it.image.localContrast) },
         // Colour noise is half of what is seen, and is what the filter removes best.
-        Criterion(Goal.NOISE, 2f) { (max(0f, it.detail.noise - 2f) + 0.7f * max(0f, it.detail.chromaNoise - 2f)) / 60f },
+        Criterion(Goal.NOISE, 2f) {
+            (max(0f, it.detail.noise - noiseTarget) + 0.7f * max(0f, it.detail.chromaNoise - noiseTarget)) / 60f
+        },
         Criterion(Goal.ACUTANCE, 0.5f) {
             if (it.detail.edgeEnergy == 0f) 0f else max(0f, style.acutance - it.detail.acutance)
         },
@@ -184,7 +187,9 @@ class Scorer(private val style: Style, private val intent: Intent, private val b
     private fun restraint(stats: RenderStats, edit: EditState): Float {
         var moved = 0f
         for (adjustment in Adjustment.entries) {
-            moved += abs(edit[adjustment] - baseEdit[adjustment]) / (adjustment.max - adjustment.min)
+            // Noise reduction has its own guard against lost detail and needs high values to work.
+            val price = if (adjustment == Adjustment.NOISE_REDUCTION) 0.2f else 1f
+            moved += price * abs(edit[adjustment] - baseEdit[adjustment]) / (adjustment.max - adjustment.min)
         }
         return style.restraint * (0.08f * moved + 0.2f * abs(stats.image.median - b.median))
     }

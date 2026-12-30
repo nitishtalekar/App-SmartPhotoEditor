@@ -4,6 +4,7 @@ import android.app.Application
 import android.util.Log
 import com.smartphotoeditor.analysis.AnalysisRepository
 import com.smartphotoeditor.data.PreferencesRepository
+import com.smartphotoeditor.data.PresetStore
 import com.smartphotoeditor.data.ProjectRepository
 import com.smartphotoeditor.data.SuggestionStore
 import com.smartphotoeditor.export.PhotoExporter
@@ -18,6 +19,7 @@ class AppContainer(application: Application) {
     val suggestions = SuggestionStore()
     val saver = ProjectSaver(projects, suggestions)
     val analysis = AnalysisRepository()
+    val presets = PresetStore(application)
 }
 
 class PhotoEditorApp : Application() {

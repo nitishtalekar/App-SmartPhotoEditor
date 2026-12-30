@@ -16,6 +16,10 @@ import com.smartphotoeditor.model.HslBand
 import com.smartphotoeditor.model.HslShift
 import com.smartphotoeditor.model.NormRect
 import com.smartphotoeditor.model.ToneCurve
+import com.smartphotoeditor.model.grade.Grade
+import com.smartphotoeditor.model.grade.GradeCatalog
+import com.smartphotoeditor.model.grade.GradeLut
+import com.smartphotoeditor.model.grade.GradeStyle
 import java.io.File
 import kotlin.math.abs
 import kotlin.random.Random
@@ -217,8 +221,51 @@ class RenderTest {
             return state
                 .withHsl(HslBand.GREEN, HslShift(20f, 30f, -20f))
                 .withCurve(CurveChannel.LUMINANCE, ToneCurve().withPoint(0.3f, 0.25f))
-                .copy(geometry = Geometry(quarterTurns = 1, straightenDegrees = 6f, crop = NormRect(0.1f, 0.1f, 0.95f, 0.9f)))
+                .copy(
+                    geometry = Geometry(quarterTurns = 1, straightenDegrees = 6f, crop = NormRect(0.1f, 0.1f, 0.95f, 0.9f)),
+                    grade = Grade(GradeCatalog.find("cinematic")!!),
+                )
         }
+
+    private val neutralStyle = GradeStyle("n", "Neutral", "", "test")
+
+    @Test
+    fun aNeutralGradeReproducesTheOriginal() {
+        val source = busy()
+        val out = render(source, EditState(grade = Grade(neutralStyle, adaptive = false)))
+        assertTrue(maxDifference(source.decodeProxy(2048), out) <= 1)
+    }
+
+    @Test
+    fun theShaderLookupMatchesTheStyleMaths() {
+        val style = GradeCatalog.find("teal_orange")!!.copy(vignette = 0f)
+        val edit = EditState(grade = Grade(style, adaptive = false))
+        for (color in listOf(Color.rgb(40, 40, 40), Color.rgb(200, 150, 120), Color.rgb(60, 120, 200))) {
+            val expected = GradeLut.apply(style, Color.red(color) / 255f, Color.green(color) / 255f, Color.blue(color) / 255f)
+            val out = pixel(color, edit)
+            // The 33 point table is interpolated, so allow a few levels.
+            assertEquals(expected[0] * 255f, Color.red(out).toFloat(), 3f)
+            assertEquals(expected[1] * 255f, Color.green(out).toFloat(), 3f)
+            assertEquals(expected[2] * 255f, Color.blue(out).toFloat(), 3f)
+        }
+    }
+
+    @Test
+    fun gradeIntensityAndSwitchesAreIndependentOfCorrections() {
+        val color = Color.rgb(90, 90, 90)
+        val grade = Grade(GradeCatalog.find("cool")!!, adaptive = false)
+        val corrections = EditState().with(Adjustment.EXPOSURE, 0.8f)
+        val both = corrections.copy(grade = grade)
+        val full = pixel(color, both)
+        val half = pixel(color, both.copy(grade = grade.copy(intensity = 0.5f)))
+        val corrected = pixel(color, corrections)
+        fun blueness(c: Int) = Color.blue(c) - Color.red(c)
+        assertTrue(blueness(full) > blueness(half))
+        assertTrue(blueness(half) > blueness(corrected))
+        assertEquals(corrected, pixel(color, both.copy(grade = grade.copy(enabled = false))))
+        assertEquals(corrected, pixel(color, both.copy(grade = grade.copy(intensity = 0f))))
+        assertEquals(pixel(color, EditState(grade = grade)), pixel(color, both.copy(correctionsEnabled = false)))
+    }
 
     @Test
     fun tiledRenderingMatchesAWholeImageRender() {

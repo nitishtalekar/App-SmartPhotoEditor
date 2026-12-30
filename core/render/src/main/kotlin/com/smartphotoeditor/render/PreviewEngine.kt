@@ -38,6 +38,8 @@ data class PreviewFrame(
     val interactive: Boolean = false,
     val showOriginal: Boolean = false,
     val splitX: Float? = null,
+    /** What the split shows on the left; the original when null. */
+    val before: EditState? = null,
 )
 
 /**
@@ -135,7 +137,7 @@ class PreviewEngine : AutoCloseable {
 
         val edited = if (frame.showOriginal) frame.edit.originalForComparison() else frame.edit
         gpu.process(gpu.edited, image, edited, frame.interactive)
-        if (frame.splitX != null) gpu.process(gpu.original, image, frame.edit.originalForComparison(), false)
+        if (frame.splitX != null) gpu.process(gpu.original, image, frame.before ?: frame.edit.originalForComparison(), false)
 
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         GLES30.glViewport(0, 0, request.viewWidth, request.viewHeight)

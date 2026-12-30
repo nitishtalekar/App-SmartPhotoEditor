@@ -54,6 +54,7 @@ fun EditorScreen(model: EditorViewModel, export: ExportViewModel, onBack: () -> 
     val renderError by model.engine.error.collectAsStateWithLifecycle()
     val analysis by model.analysis.collectAsStateWithLifecycle()
     val smart by model.smart.state.collectAsStateWithLifecycle()
+    val grading by model.grading.state.collectAsStateWithLifecycle()
     var tool by rememberSaveable { mutableStateOf(Tool.LIGHT) }
     var split by rememberSaveable { mutableStateOf(false) }
     var exporting by rememberSaveable { mutableStateOf(false) }
@@ -87,7 +88,7 @@ fun EditorScreen(model: EditorViewModel, export: ExportViewModel, onBack: () -> 
                     Box(modifier) {
                         PreviewArea(
                             engine = model.engine,
-                            edit = smart.peek ?: state.edit,
+                            edit = grading.peek ?: smart.peek ?: state.edit,
                             upright = upright,
                             interactive = state.draft != null,
                             cropping = tool == Tool.CROP,
@@ -95,6 +96,7 @@ fun EditorScreen(model: EditorViewModel, export: ExportViewModel, onBack: () -> 
                             onCropChange = { crop -> model.preview { it.copy(geometry = it.geometry.copy(crop = crop)) } },
                             onCropCommit = model::commit,
                             modifier = Modifier.fillMaxSize(),
+                            before = grading.pinned.takeIf { tool == Tool.GRADE },
                         )
                         renderError?.let {
                             Text(
@@ -119,6 +121,15 @@ fun EditorScreen(model: EditorViewModel, export: ExportViewModel, onBack: () -> 
                                     SmartPanel(
                                         smart, state.history.present, model.smart,
                                         onFineTune = { tool = it },
+                                        modifier = if (landscape) Modifier else
+                                            Modifier.height(analysisHeight).verticalScroll(rememberScrollState()),
+                                    )
+                                }
+                                Tool.GRADE -> {
+                                    // Corrections and framing decide what the looks are rendered from.
+                                    LaunchedEffect(state.history.present.copy(grade = null)) { model.grading.refresh() }
+                                    GradePanel(
+                                        grading, edit, model.grading, curveHeight,
                                         modifier = if (landscape) Modifier else
                                             Modifier.height(analysisHeight).verticalScroll(rememberScrollState()),
                                     )
@@ -236,6 +247,7 @@ private fun ToolBar(selected: Tool, onSelect: (Tool) -> Unit) {
                     ) {
                         val icon = when (tool) {
                             Tool.ENHANCE -> AppIcons.Enhance
+                            Tool.GRADE -> AppIcons.Grade
                             Tool.ANALYZE -> AppIcons.Analyze
                             Tool.CROP -> AppIcons.Crop
                             Tool.LIGHT -> AppIcons.Light

@@ -82,7 +82,7 @@ fun SmartPanel(
             Muted("Still trying other looks…", Modifier.padding(horizontal = Space.m))
         }
 
-        if (current != session.written && state.pending == null) {
+        if (current.technical() != session.written.technical() && state.pending == null) {
             Row(Modifier.fillMaxWidth().padding(start = Space.m, end = Space.s), verticalAlignment = Alignment.CenterVertically) {
                 Muted("You've changed the photo since. Your own settings are kept.", Modifier.weight(1f))
                 TextButton(smart::refresh, enabled = !state.working) { Text("Re-evaluate") }

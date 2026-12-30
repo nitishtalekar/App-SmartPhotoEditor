@@ -6,6 +6,8 @@ import com.smartphotoeditor.model.Affine
 import com.smartphotoeditor.model.CurveChannel
 import com.smartphotoeditor.model.ToneBase
 import com.smartphotoeditor.model.ToneCurve
+import com.smartphotoeditor.model.grade.GradeLut
+import com.smartphotoeditor.model.grade.GradeStyle
 
 /** A decoded piece of the original. [rawToTexture] maps stored-image pixels to texture coordinates. */
 internal class SourceTexture(val id: Int, val rawToTexture: Affine)
@@ -14,7 +16,8 @@ internal class TileRect(val x: Int, val y: Int, val width: Int, val height: Int)
 
 /**
  * The single processing pipeline used by preview, export and thumbnails:
- * geometry -> noise reduction -> tone and colour -> detail and effects.
+ * geometry -> noise reduction -> tone and colour corrections -> sharpening
+ * -> creative grade -> fade, vignette and grain.
  * Requires a current GL context.
  */
 internal class EditRenderer {
@@ -31,6 +34,8 @@ internal class EditRenderer {
     private var baseTexture = 0
     private var curveTexture = 0
     private var curveKey: Map<CurveChannel, ToneCurve>? = null
+    private var lutTexture = 0
+    private var lutKey: Pair<GradeStyle, Float>? = null
 
     fun setToneBase(base: ToneBase) {
         Gl.deleteTexture(baseTexture)
@@ -46,23 +51,37 @@ internal class EditRenderer {
     }
 
     private fun updateCurves(plan: RenderPlan) {
-        if (curveKey == plan.edit.curves && curveTexture != 0) return
+        if (curveKey == plan.corrections.curves && curveTexture != 0) return
         Gl.deleteTexture(curveTexture)
         curveTexture = Gl.createTexture()
-        val table = RenderPlan.curveTable(plan.edit)
+        val table = RenderPlan.curveTable(plan.corrections)
         val buffer = Gl.directBuffer(table.size * 4).asFloatBuffer().put(table).apply { position(0) }
         GLES30.glTexImage2D(
             GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA16F, RenderPlan.CURVE_SAMPLES, 2, 0,
             GLES30.GL_RGBA, GLES30.GL_FLOAT, buffer,
         )
-        curveKey = plan.edit.curves
+        curveKey = plan.corrections.curves
         Gl.check("curves")
+    }
+
+    /** Rebuilds the grade table only when the adapted style changes; intensity is a uniform. */
+    private fun updateLut(plan: RenderPlan) {
+        val style = plan.look ?: return
+        val grade = plan.grade ?: return
+        val skin = if (grade.adaptive) grade.adaptation.skinProtection else 0f
+        // Grain and vignette are not in the table.
+        val key = style.copy(grain = 0f, vignette = 0f) to skin
+        if (lutKey == key && lutTexture != 0) return
+        Gl.deleteTexture(lutTexture)
+        lutTexture = Gl.cubeTexture(GradeLut.SIZE, GradeLut.build(style, skin))
+        lutKey = key
     }
 
     /** Renders [tile] of the output into [target], which is left bound. */
     fun render(source: SourceTexture, plan: RenderPlan, tile: TileRect, target: RenderTarget) {
         check(baseTexture != 0) { "Tone base not set" }
         updateCurves(plan)
+        updateLut(plan)
         GLES30.glDisable(GLES30.GL_BLEND)
         GLES30.glDisable(GLES30.GL_DITHER)
 
@@ -106,8 +125,8 @@ internal class EditRenderer {
         tone.float("uContrast", plan.unit(Adjustment.CONTRAST))
         tone.float("uSaturation", plan.unit(Adjustment.SATURATION))
         tone.float("uVibrance", plan.unit(Adjustment.VIBRANCE))
-        tone.float("uUseCurves", if (plan.edit.curves.isEmpty()) 0f else 1f)
-        tone.float("uUseHsl", if (plan.edit.hsl.isEmpty()) 0f else 1f)
+        tone.float("uUseCurves", if (plan.corrections.curves.isEmpty()) 0f else 1f)
+        tone.float("uUseHsl", if (plan.corrections.hsl.isEmpty()) 0f else 1f)
         tone.vec3Array("uHsl[0]", plan.hslUniforms())
         draw()
 
@@ -118,8 +137,10 @@ internal class EditRenderer {
         finish.float("uSharpness", plan.unit(Adjustment.SHARPNESS))
         finish.float("uRadius", plan.filterRadius)
         finish.float("uFade", plan.unit(Adjustment.FADE))
-        finish.float("uVignette", plan.unit(Adjustment.VIGNETTE))
-        finish.float("uGrain", plan.unit(Adjustment.GRAIN))
+        finish.float("uVignette", plan.vignette)
+        finish.float("uGrain", plan.grain)
+        finish.texture("uLut", 1, lutTexture)
+        finish.float("uGrade", if (plan.look == null) 0f else plan.gradeStrength)
         draw()
         Gl.check("render")
     }
@@ -136,7 +157,9 @@ internal class EditRenderer {
         listOf(first, second, third).forEach { it.release() }
         Gl.deleteTexture(baseTexture)
         Gl.deleteTexture(curveTexture)
+        Gl.deleteTexture(lutTexture)
         baseTexture = 0
         curveTexture = 0
+        lutTexture = 0
     }
 }

@@ -1,5 +1,6 @@
 package com.smartphotoeditor.model
 
+import com.smartphotoeditor.model.grade.Grade
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -15,6 +16,10 @@ data class EditState(
     val hsl: Map<HslBand, HslShift> = emptyMap(),
     val curves: Map<CurveChannel, ToneCurve> = emptyMap(),
     val geometry: Geometry = Geometry(),
+    /** Off renders without [adjustments], [hsl] and [curves], which are kept. */
+    val correctionsEnabled: Boolean = true,
+    /** The creative layer, rendered after corrections. */
+    val grade: Grade? = null,
 ) {
     operator fun get(adjustment: Adjustment): Float = adjustments[adjustment] ?: adjustment.neutral
 
@@ -48,6 +53,16 @@ data class EditState(
     fun resetHsl(): EditState = copy(hsl = emptyMap())
     fun resetCurves(): EditState = copy(curves = emptyMap())
     fun resetGeometry(): EditState = copy(geometry = Geometry())
+
+    /** What the renderer applies as corrections: nothing while they are switched off. */
+    val corrections: EditState
+        get() = if (correctionsEnabled) copy(grade = null) else EditState(geometry = geometry)
+
+    /** Just the corrections, switched on: what suggestions are made from and compared with. */
+    fun technical(): EditState = copy(grade = null, correctionsEnabled = true)
+
+    /** The grade to render, if one is chosen and switched on. */
+    val activeGrade: Grade? get() = grade?.takeIf { it.enabled }
 
     /** Same framing with no tonal or colour changes: the "before" image. */
     fun originalForComparison(): EditState = EditState(geometry = geometry)

@@ -5,12 +5,16 @@ A native Android editor for photographs you take yourself. It runs entirely on t
 ## Product vision
 
 Turn your own photographs into professionally edited ones. V1 built the editor, V2 added analysis
-that describes a photo, V3 suggests corrections from that analysis. Later versions will generate
-adaptive colour grades and learn your preferences.
+that describes a photo, V3 suggests corrections from that analysis, V4 adds adaptive colour
+grading. Later versions will understand what is in a photo and learn your preferences.
 
-## Current implementation (V3)
+## Current implementation (V4)
 
-- **Enhance (new):** corrections found by trying adjustments on the photo itself, each with the
+- **Grade (new):** 20 colour grading looks, each rendered from your photo and fitted to it. A few
+  are suggested; all can be browsed, held to preview, pinned to compare side by side, set from 0 to
+  150% and customised with colour wheels, curves, selective HSL and finishing controls. Customised
+  looks can be saved as presets. Corrections and grade switch on and off independently.
+- **Enhance:** corrections found by trying adjustments on the photo itself, each with the
   problem it addresses, a plain explanation, strength, on/off switch, 0–150% intensity and
   hold-to-preview. Several complete looks are shown as real renders. Nothing applies until asked;
   applied suggestions are ordinary, undoable edits that the manual controls show.
@@ -31,7 +35,7 @@ adaptive colour grades and learn your preferences.
   policy, save to `Pictures/SmartPhotoEditor`, share sheet.
 - **Settings:** light / dark / system theme, export defaults, licences.
 
-No AI models or colour grading, and nothing is changed automatically. No internet permission, accounts,
+No AI models, and nothing is changed automatically. No internet permission, accounts,
 ads or tracking.
 
 ## Prerequisites
@@ -124,14 +128,19 @@ converted by the Android decoder (`inPreferredColorSpace`). White balance and ex
 computed in linear light; everything else in gamma-encoded sRGB. Intermediates are 10-bit
 (`RGB10_A2`), output is 8-bit sRGB.
 
-Fixed order:
+Fixed order. Steps 2 to 4 are **corrections** (manual controls and applied suggestions); step 5 is
+the **creative grade**. Switching corrections off renders from geometry straight into the grade;
+switching the grade off leaves the corrected photo. Neither discards any setting.
 
 1. **Geometry:** EXIF orientation, quarter turns, flips, straighten, crop (one affine resample)
 2. **Noise reduction:** 5×5 bilateral in YCbCr, chroma smoothed more than luma
 3. **Tone and colour:** white balance → exposure → clarity → highlights/shadows →
    whites/blacks → brightness → contrast → luminance curve → RGB curves → HSL → vibrance →
    saturation
-4. **Finish:** sharpen → fade → vignette → grain
+4. **Sharpening**
+5. **Grade:** the style's 3D lookup table, mixed in by intensity
+6. **Finish:** fade → vignette → grain (the grade's own vignette and grain are added to the manual
+   ones here)
 
 **Preview** renders a proxy (long edge ≤ 2048) at 1280 px while a control is being dragged and
 2048 px on release. Only the newest requested frame is rendered.
@@ -241,7 +250,7 @@ ProxyRenderer ◄────────┘        try · measure · score · r
 2. **Render the starting edit:** the whole frame at 384 px, plus the smoothest and busiest squares
    at preview resolution (up to 256 px), where noise and edges are still visible. Vignette and
    grain are left out of trials so they are not read as faults.
-3. **For each kind, in order** (exposure, white balance, tint, highlights, shadows, black and white
+3. **For each kind, in order** (noise also gets an early turn when the analysis flags it; exposure, white balance, tint, highlights, shadows, black and white
    points, midtones, contrast, vibrance, saturation, per-colour mix, clarity, noise, sharpening):
    skip it if its own problem is absent; render several strengths on top of what has been accepted
    so far; score each; also try 0.75× and 1.25× of the best.
@@ -267,7 +276,8 @@ Cost = goals + guards + restraint; lower is better.
 - **Intent bends targets:** brightness is nudged at most part of the way; night, moody and very
   dark, richly coloured scenes are not lifted; monochrome gets no colour changes; white balance and
   tint need at least 40% cast confidence, are skipped when foliage or magenta subjects fill much of
-  the frame, and remove a share that follows the confidence. Very crisp photos are not sharpened.
+  the frame, and remove a share that follows the confidence. Only photos whose edges measure soft
+  are sharpened, so sharpening is rarely suggested.
   Each control has a maximum.
 
 These are technical proxies, not a measure of beauty. All targets and weights are engineering
@@ -287,6 +297,67 @@ re-applying or changing intensity never stacks. A control the user has since mov
 overwritten (three-way merge). Undo and redo restore the matching switches. **Re-evaluate** starts
 again from the current edit. **Raise `AdaptiveRecommender.VERSION` when candidates, scores or
 wording change.**
+
+### Validation
+
+`RecommendationTest` runs analysis, search and the real shaders on synthetic photos with known
+faults: under-exposed, flat, tinted, noisy, already good, monochrome, and already corrected. Put
+photos in that test app's `files/eval` folder and its `report` test writes what was suggested and a
+picture of every look. `RecommendTest` covers applying, intensity, reset, manual edits and saving.
+
+## Colour grading
+
+```
+ImageProfile ─┐
+corrected, ungraded render ─► PhotoTraits ─► GradeAdapter ─► Adaptation ─┐
+GradeCatalog / presets ──────────────────────────────────► GradeStyle ───┴─► Grade in EditState
+                                                  resolve ─► GradeLut (33³) ─► EditRenderer
+```
+
+| Piece | Where | Role |
+|---|---|---|
+| `GradeStyle`, `Grade` | `core/model/grade` | A look as editable, serialisable data; the grade stored with an edit |
+| `GradeCatalog` | `core/model/grade` | The 20 built-in styles |
+| `GradeAdapter`, `PhotoTraits` | `core/model/grade/Adaptation.kt` | What matters about a photo, and how it bends a style |
+| `GradeLut` | `core/model/grade` | All per-pixel grade maths, generated into a lookup table |
+| `GradeAdvisor` | `core/model/grade` | Which looks to show first; separate from the correction scorer |
+| `PresetStore` | `core/data` | `presets.json` in app storage |
+| `GradeController`, `GradePanel`, `ColorWheel` | `app/editor` | State and UI |
+
+**Styles.** Natural, Editorial, Cinematic, Teal & Orange, Moody, Earthy, Golden Hour, Warm, Cool,
+Film, Vintage, Faded Film, Matte, Muted, Pastel, Soft Portrait, Vibrant, High Contrast, Monochrome,
+Dramatic Mono. No commercial or bundled LUTs: each table is generated from the style's numbers.
+
+**Table stages:** colour balance → selective HSL → black-and-white mix → tone and channel curves →
+saturation (overall, by tone, vibrance) → shadow, midtone and highlight wheels → black point →
+highlight roll-off → skin protection.
+
+**Adaptation.** Measured on the corrected, ungraded photo and stored with the grade, so preview,
+export and reopening give the same result.
+
+| The photo | The style |
+|---|---|
+| Is already warm (or cool) | Shifts further that way are reduced, by up to 75% |
+| Is dark | Keeps more of its shadows: less crush, lift and vignette; lower overall strength |
+| Has bright highlights | Gets a softer shoulder and less brightening |
+| Is contrasty (or flat) | Gets a gentler (or slightly stronger) curve |
+| Has strong colour (or muted) | Saturation boosts are cut (or cuts are eased) |
+| Is already full of a wheel's hue | That tint is reduced |
+| Has skin-like colours | Those hues are held while tone still applies |
+| Is noisy | Gets less grain |
+| Is mostly blue | A black-and-white red filter is eased toward neutral |
+
+"Fit to this photo" turns adaptation off. If corrections or framing change later, the panel offers
+to refit; it never changes a chosen grade by itself.
+
+**Suggestions** score how well a photo's traits match each style's direction, subtract damage
+measured on the render (new clipping, garish colour, turned skin hues), and take at most five from
+different style families that look different from each other. They are listed in catalogue order:
+no look is ranked best. The weights are design judgements.
+
+**Performance.** The table is rebuilt only when the style changes; intensity is a shader uniform.
+It is stored as a 2D strip and interpolated in the shader, because a 3D float texture read back as
+zero on the emulator's GPU. Thumbnails render at 240 px from a reduced proxy.
 
 ## Editing parameters
 
@@ -323,6 +394,10 @@ A new kind of suggestion needs: a `RecommendationKind` entry (its position is it
 search), a `Goal` with a `Criterion`, candidates and a limit in `AdaptiveRecommender`, wording, and
 a test in `RecommendationTest`.
 
+A new grading style needs: a `GradeStyle` in `GradeCatalog` and an `Affinity` in `GradeAdvisor`.
+A new style control needs: a field in `GradeStyle` (default neutral), its maths in `GradeLut`, any
+adaptation in `GradeAdapter`, a slider in `GradePanel`, and a test in `GradeTest`.
+
 A new measurement needs: a field in `ImageProfile.kt`, its computation in `core/analysis`, a test on
 a synthetic image, and a higher `ImageProfile.VERSION`.
 
@@ -352,11 +427,28 @@ bundled fonts, images or LUTs.
 
 ## Known limitations
 
+- Grading looks were checked on an emulator against twelve landscape and abstract stock images. No
+  camera photos and no portraits, so skin handling is tested only numerically.
+- Skin is recognised by colour alone, so warm sand, wood or sunset sky can be treated as skin.
+- A grade is fitted to the whole frame; it cannot treat a subject and its background differently.
+- Grain is faint or absent in small thumbnails and is best judged in an export.
+- Presets can be saved and deleted, not renamed or shared.
 - Analysis thresholds are engineering judgements, checked on synthetic images and a handful of
   sample photos. They have not been calibrated against camera photos or people's opinions.
 - Analysis describes the original, not the edited result.
 - Statistics cannot tell intent: a sunset can read as a cast, smooth subjects as soft, fine texture
   as noise, a pale scene as hazy, and a dark object against a pale wall as backlight.
+- Suggestions judge numbers, not beauty. Expect some that are unwanted: a deliberately faded or
+  tinted grade can be "corrected", and local contrast can leave a faint halo around a subject
+  against a bright sky.
+- Suggestions were tuned on synthetic images and a few dozen public sample photos, several with
+  faults added on purpose. They have not been checked against camera photos or people's choices,
+  and skin tones in particular need that.
+- There is no subject recognition: foliage is inferred from hue shares, and a cast over mostly
+  green scenes is left alone even if real.
+- Finding suggestions renders a few hundred trials. It took up to about two minutes on the
+  emulator; time on phones is unmeasured.
+- Suggestions are evaluated on the current crop. After a large change, use **Re-evaluate**.
 - Noise is hard to measure when a photo has no smooth area. Heavy JPEG compression or phone
   denoising can hide noise or soften detail.
 - Motion blur and missed focus are not told apart.
@@ -385,7 +477,7 @@ bundled fonts, images or LUTs.
 |---|---|
 | V1 | Core photo editor |
 | V2 | Image analysis engine |
-| **V3** | Intelligent recommendations and automatic enhancement (this) |
-| V4 | Professional adaptive colour grading |
+| V3 | Intelligent recommendations and automatic enhancement |
+| **V4** | Professional adaptive colour grading (this) |
 | V5 | On-device semantic image understanding and selective editing |
 | V6 | Personalised photographic intelligence |

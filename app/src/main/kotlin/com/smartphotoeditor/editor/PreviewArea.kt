@@ -65,6 +65,8 @@ fun PreviewArea(
     onCropChange: (NormRect) -> Unit,
     onCropCommit: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Compared against on the left of the divider instead of the original. */
+    before: EditState? = null,
 ) {
     val viewport = remember { Viewport() }
     var viewSize by remember { mutableStateOf(Size.Zero) }
@@ -78,9 +80,9 @@ fun PreviewArea(
     val margin = with(LocalDensity.current) { (if (cropping) 28.dp else 8.dp).toPx() }
     val rect = viewport.rect(viewSize, imageSize, margin)
     val canvasColor = LocalCanvasColor.current
-    val splitX = if (splitCompare && !cropping) rect.left + rect.width * split else null
+    val splitX = if ((splitCompare || before != null) && !cropping) rect.left + rect.width * split else null
 
-    LaunchedEffect(shown, rect, canvasColor, interactive, holding, splitX) {
+    LaunchedEffect(shown, rect, canvasColor, interactive, holding, splitX, before) {
         if (viewSize != Size.Zero) {
             engine.submit(
                 PreviewFrame(
@@ -90,13 +92,14 @@ fun PreviewArea(
                     interactive = interactive,
                     showOriginal = holding,
                     splitX = splitX,
+                    before = before?.copy(geometry = shown.geometry),
                 ),
             )
         }
     }
 
     val currentRect by rememberUpdatedState(rect)
-    val splitting by rememberUpdatedState(splitCompare)
+    val splitting by rememberUpdatedState(splitCompare || before != null)
 
     Box(
         modifier
@@ -215,7 +218,11 @@ fun PreviewArea(
 
         if (holding || splitX != null) {
             Text(
-                if (holding) "Original" else "Original  |  Edited",
+                when {
+                    holding -> "Original"
+                    before != null -> "Pinned  |  Current"
+                    else -> "Original  |  Edited"
+                },
                 Modifier
                     .align(Alignment.TopCenter)
                     .padding(Space.s)

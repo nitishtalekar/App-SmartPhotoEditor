@@ -70,7 +70,7 @@ class SmartController(
         _state.update { it.copy(working = true) }
         job = scope.launch {
             val saved = app.suggestions.read(file)
-            if (saved == null) generate(file, present)
+            if (saved == null) generate(file, present.technical())
             else {
                 remember(saved)
                 _state.update { it.copy(session = saved) }
@@ -86,7 +86,7 @@ class SmartController(
         opened = true
         ledger.clear()
         _state.value = SmartState(working = true)
-        job = scope.launch { generate(file, present) }
+        job = scope.launch { generate(file, present.technical()) }
     }
 
     /** Drops the suggestions, for example when every edit is reset. */
@@ -206,11 +206,11 @@ class SmartController(
     }
 
     private fun remember(session: SmartSession, edit: EditState = present) {
-        ledger[edit] = session
+        ledger[edit.technical()] = session
     }
 
     fun onHistoryMoved() {
-        val known = ledger[present] ?: return
+        val known = ledger[present.technical()] ?: return
         val session = _state.value.session ?: return
         val restored = session.copy(written = known.written, selection = known.selection)
         _state.update { it.copy(session = restored, pending = null) }

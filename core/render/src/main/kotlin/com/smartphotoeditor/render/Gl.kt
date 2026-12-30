@@ -23,6 +23,27 @@ internal object Gl {
         return ids[0]
     }
 
+    /**
+     * A [size] cube of RGB triples as a 2D strip of blue slices: x is red + blue * size, y is
+     * green. A real 3D float texture read back as zero on the emulator's GPU.
+     */
+    fun cubeTexture(size: Int, rgb: FloatArray): Int {
+        val rgba = FloatArray(size * size * size * 4)
+        for (b in 0 until size) for (g in 0 until size) for (r in 0 until size) {
+            val from = ((b * size + g) * size + r) * 3
+            val to = ((g * size + b) * size + r) * 4
+            rgb.copyInto(rgba, to, from, from + 3)
+            rgba[to + 3] = 1f
+        }
+        val id = createTexture()
+        val buffer = directBuffer(rgba.size * 4).asFloatBuffer().put(rgba).apply { position(0) }
+        GLES30.glTexImage2D(
+            GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA16F, size * size, size, 0, GLES30.GL_RGBA, GLES30.GL_FLOAT, buffer,
+        )
+        check("lut")
+        return id
+    }
+
     fun textureFrom(bitmap: Bitmap): Int = createTexture().also {
         GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bitmap, 0)
         check("upload")

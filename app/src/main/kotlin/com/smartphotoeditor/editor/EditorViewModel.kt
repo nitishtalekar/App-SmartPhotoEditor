@@ -21,7 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 enum class Tool(val label: String) {
-    ENHANCE("Enhance"), ANALYZE("Analyze"), CROP("Crop"), LIGHT("Light"), COLOR("Color"), EFFECTS("Effects"), DETAIL("Detail"), CURVE("Curve"), MIX("Mix")
+    ENHANCE("Enhance"), GRADE("Grade"), ANALYZE("Analyze"), CROP("Crop"), LIGHT("Light"), COLOR("Color"), EFFECTS("Effects"), DETAIL("Detail"), CURVE("Curve"), MIX("Mix")
 }
 
 sealed interface AnalysisState {
@@ -49,6 +49,7 @@ class EditorViewModel(private val projectId: String, private val app: AppContain
     val state: StateFlow<EditorUiState> = _state.asStateFlow()
     val engine = PreviewEngine()
     val smart = SmartController(viewModelScope, app, this)
+    val grading = GradeController(viewModelScope, app, this)
     private val _analysis = MutableStateFlow<AnalysisState>(AnalysisState.Idle)
     val analysis: StateFlow<AnalysisState> = _analysis.asStateFlow()
     private var proxy: PreviewImage? = null
@@ -102,7 +103,13 @@ class EditorViewModel(private val projectId: String, private val app: AppContain
     }
 
     /** Shows [change] without recording it, for use while a gesture is in progress. */
-    fun preview(change: (EditState) -> EditState) = _state.update { it.copy(draft = change(it.edit)) }
+    fun preview(change: (EditState) -> EditState) = _state.update {
+        var next = change(it.edit)
+        // Moving a correction while they are switched off switches them back on, or nothing would show.
+        val touched = next.adjustments != it.edit.adjustments || next.hsl != it.edit.hsl || next.curves != it.edit.curves
+        if (touched && !next.correctionsEnabled) next = next.copy(correctionsEnabled = true)
+        it.copy(draft = next)
+    }
 
     /** Records the current draft as one undoable step. */
     fun commit() {
@@ -129,7 +136,7 @@ class EditorViewModel(private val projectId: String, private val app: AppContain
 
     fun resetAll() {
         smart.forget()
-        apply { it.resetGeometry().copy(adjustments = emptyMap(), hsl = emptyMap(), curves = emptyMap()) }
+        apply { EditState() }
     }
 
     private fun save() {
