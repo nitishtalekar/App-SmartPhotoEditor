@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Curvewise: a tone curve with its three points on a faint grid. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:strokeColor="#EDEDED" android:strokeWidth="4" android:fillColor="#00000000"
-        android:pathData="M36,36h36v36h-36z" />
-    <path android:strokeColor="#A9B4FF" android:strokeWidth="4" android:strokeLineCap="round"
-        android:fillColor="#00000000" android:pathData="M42,66C54,66 54,42 66,42" />
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.76" android:scaleY="0.76">
+        <path android:strokeColor="#333333" android:strokeWidth="2" android:fillColor="#00000000"
+            android:pathData="M27,27v54h54M45,27v54M63,27v54M27,45h54M27,63h54" />
+        <path android:strokeColor="#69DB7C" android:strokeWidth="6" android:strokeLineCap="round"
+            android:fillColor="#00000000" android:pathData="M27,81C47,79 46,62 54,54S62,29 81,27" />
+        <path android:fillColor="#FFFFFF"
+            android:pathData="M21,81a6,6 0 1,0 12,0a6,6 0 1,0 -12,0M48,54a6,6 0 1,0 12,0a6,6 0 1,0 -12,0M75,27a6,6 0 1,0 12,0a6,6 0 1,0 -12,0" />
+    </group>
 </vector>

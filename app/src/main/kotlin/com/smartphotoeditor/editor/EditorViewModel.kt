@@ -20,9 +20,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** The four destinations of the bottom bar. */
+/** The three jobs, and the read-only information about the photo that sits apart from them. */
 enum class Section(val label: String) {
-    ENHANCE("Enhance"), GRADE("Grade"), ANALYSE("Analyse"), EDIT("Edit")
+    ENHANCE("Enhance"), GRADE("Color"), ANALYSE("Analyse"), EDIT("Edit")
 }
 
 /** The manual tools inside [Section.EDIT]. */

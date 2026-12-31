@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.sp
 
 /*
  * Surfaces are strictly neutral (R = G = B) so the chrome never biases colour judgement.
- * The one accent, a soft iris, is reserved for selection, "this has been changed" and the
+ * The one accent, a leaf green, is reserved for selection, "this has been changed" and the
  * primary action.
  */
 
@@ -33,14 +33,14 @@ object Space {
 }
 
 private val Dark = darkColorScheme(
-    primary = Color(0xFFA9B4FF),
-    onPrimary = Color(0xFF141A4D),
-    primaryContainer = Color(0xFF2C3050),
-    onPrimaryContainer = Color(0xFFE0E3FF),
+    primary = Color(0xFF69DB7C),
+    onPrimary = Color(0xFF062B10),
+    primaryContainer = Color(0xFF1F4228),
+    onPrimaryContainer = Color(0xFFCDF3D4),
     secondary = Color(0xFFD0D0D0),
     onSecondary = Color(0xFF1C1C1C),
-    secondaryContainer = Color(0xFF2C3050),
-    onSecondaryContainer = Color(0xFFE0E3FF),
+    secondaryContainer = Color(0xFF1F4228),
+    onSecondaryContainer = Color(0xFFCDF3D4),
     background = Color(0xFF0E0E0E),
     onBackground = Color(0xFFF2F2F2),
     surface = Color(0xFF171717),
@@ -60,14 +60,14 @@ private val Dark = darkColorScheme(
 )
 
 private val Light = lightColorScheme(
-    primary = Color(0xFF4551C4),
+    primary = Color(0xFF1D7A34),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFE1E4FF),
-    onPrimaryContainer = Color(0xFF1C2478),
+    primaryContainer = Color(0xFFD6F0DB),
+    onPrimaryContainer = Color(0xFF0C3D18),
     secondary = Color(0xFF3D3D3D),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE1E4FF),
-    onSecondaryContainer = Color(0xFF1C2478),
+    secondaryContainer = Color(0xFFD6F0DB),
+    onSecondaryContainer = Color(0xFF0C3D18),
     background = Color(0xFFF3F3F3),
     onBackground = Color(0xFF171717),
     surface = Color.White,

@@ -106,7 +106,7 @@ fun SettingsScreen(repository: PreferencesRepository, onBack: () -> Unit) {
 
             }
             Group("About") {
-                Text("Photo Editor ${BuildConfig.VERSION_NAME}")
+                Text("Curvewise ${BuildConfig.VERSION_NAME}")
                 Text(
                     "Everything happens on this device. The app has no internet permission, no accounts, no ads and no tracking.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

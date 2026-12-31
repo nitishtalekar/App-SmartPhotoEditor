@@ -59,7 +59,6 @@ fun SmartPanel(
     smart: SmartController,
     modifier: Modifier = Modifier,
 ) {
-    var expanded by rememberSaveable { mutableStateOf<RecommendationKind?>(null) }
     Column(modifier.fillMaxWidth()) {
         val session = state.session
         val selection = state.selection
@@ -112,7 +111,19 @@ fun SmartPanel(
             Modifier.padding(horizontal = Space.m).padding(bottom = Space.xs),
         )
 
-        items.forEach { item ->
+        SuggestionList(state, current, smart)
+    }
+}
+
+/** The corrections of the chosen look, each with its switch, reason and strength. */
+@Composable
+fun SuggestionList(state: SmartState, current: EditState, smart: SmartController, offOnly: Boolean = false) {
+    val session = state.session ?: return
+    val selection = state.selection ?: return
+    var expanded by rememberSaveable { mutableStateOf<RecommendationKind?>(null) }
+    Column {
+        val items = session.plans.find { it.look == selection.look }?.items.orEmpty()
+        items.filter { !offOnly || it.kind !in selection.enabled }.forEach { item ->
             Suggestion(
                 item,
                 on = item.kind in selection.enabled,

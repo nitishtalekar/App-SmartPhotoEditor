@@ -34,6 +34,11 @@ object AppIcons {
     val FlipVertical = icon("FlipVertical", "M3,12H21 M7,9L17,3V9Z M7,15L17,21V15Z")
     val Reset = icon("Reset", "M5,12a7,7 0,1 0,2.2 -5.1 M5,3.500V8H9.500")
 
+    val Export = icon("Export", "M12,15V3 M7,8l5,-5l5,5 M5,14v6H19V14")
+    val Info = icon("Info", "M12,3a9,9 0,1 0,0.1 0Z M12,11v6 M12,7.5v0.1")
+    val Close = icon("Close", "M6,6L18,18 M18,6L6,18")
+    val Check = icon("Check", "M5,13l4,4L19,7")
+
     private fun icon(name: String, path: String, width: Float = 1.7f): ImageVector =
         ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).addPath(
             pathData = PathParser().parsePathString(path).toNodes(),

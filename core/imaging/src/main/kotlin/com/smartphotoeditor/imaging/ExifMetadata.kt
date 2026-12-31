@@ -44,7 +44,7 @@ object ExifMetadata {
         val tags = if (policy == MetadataPolicy.KEEP_ALL) CAMERA_TAGS + LOCATION_TAGS else CAMERA_TAGS
         tags.forEach { tag -> from.getAttribute(tag)?.let { to.setAttribute(tag, it) } }
         to.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
-        to.setAttribute(ExifInterface.TAG_SOFTWARE, "Smart Photo Editor")
+        to.setAttribute(ExifInterface.TAG_SOFTWARE, "Curvewise")
         to.saveAttributes()
     }
 }

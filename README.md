@@ -1,4 +1,4 @@
-# Smart Photo Editor
+# Curvewise
 
 A native Android editor for photographs you take yourself. It runs entirely on the device.
 
@@ -10,7 +10,12 @@ grading. Later versions will understand what is in a photo and learn your prefer
 
 ## Current implementation (V4)
 
-- **Grade (new):** suggested grades computed from each photo's own tones and colours, plus 20
+**The editor screen** shows the whole photo above a list of what is applied to it: suggestions,
+the color look and manual changes, each with a button to take it off. Suggestions not yet taken
+are listed below. Three buttons open **Enhance**, **Color** and **Edit**. Drag the panel down to give the photo the screen,
+or up for a longer list; photo information sits behind its own button.
+
+- **Color:** suggested grades computed from each photo's own tones and colours, plus 20
   hand-written looks to browse, each fitted to the photo. Any of them can be set from 0 to 150% and customised with colour wheels, curves, selective
   HSL and finishing controls. Customised
   looks can be saved as presets. Corrections and grade switch on and off independently.
@@ -18,7 +23,7 @@ grading. Later versions will understand what is in a photo and learn your prefer
   problem it addresses, a plain explanation, strength, on/off switch and 0–150% intensity.
   Several complete looks are shown as real renders. Nothing applies until asked;
   applied suggestions are ordinary, undoable edits that the manual controls show.
-- **Analyse:** a plain-language description of the photo, things worth checking with how sure
+- **Photo information (Analyse):** a plain-language description of the photo, things worth checking with how sure
   the app is, histograms, dominant colours, and exposure, contrast, colour, detail and noise
   measurements. It reads the original and changes nothing.
 
@@ -32,7 +37,7 @@ grading. Later versions will understand what is in a photo and learn your prefer
 - **Editing:** non-destructive, undo/redo, reset per control / group / all, press-and-hold
   original, draggable split comparison, pinch zoom and pan, double-tap zoom.
 - **Export:** original or reduced size, JPEG (quality 60–100) or PNG, file name, metadata
-  policy, save to `Pictures/SmartPhotoEditor`, share sheet.
+  policy, save to `Pictures/Curvewise`, share sheet.
 - **Settings:** light / dark / system theme, export defaults, licences.
 
 No AI models, and nothing is changed automatically. No internet permission, accounts,

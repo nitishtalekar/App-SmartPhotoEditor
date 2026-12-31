@@ -57,7 +57,7 @@ class PhotoExporter(private val context: Context, private val renderer: OfflineR
     }
 
     /**
-     * Copies an exported file into Pictures/SmartPhotoEditor. Below Android 10 the caller must
+     * Copies an exported file into Pictures/Curvewise. Below Android 10 the caller must
      * already hold WRITE_EXTERNAL_STORAGE. Returns the gallery URI.
      */
     suspend fun saveToGallery(file: File, format: ImageFormat): Uri = withContext(Dispatchers.IO) {
@@ -102,6 +102,6 @@ class PhotoExporter(private val context: Context, private val renderer: OfflineR
     companion object {
         /** Cache subfolder that the app's FileProvider exposes for sharing. */
         const val DIRECTORY = "exports"
-        const val ALBUM = "SmartPhotoEditor"
+        const val ALBUM = "Curvewise"
     }
 }

@@ -53,6 +53,7 @@ class SmartController(
 
     private var job: Job? = null
     private var opened = false
+    private var deleting: Job? = null
 
     /** Remembers which selection produced each committed edit, so undo and redo restore it. */
     private val ledger = HashMap<EditState, SmartSession>()
@@ -67,6 +68,7 @@ class SmartController(
         val file = original ?: return
         _state.update { it.copy(working = true) }
         job = scope.launch {
+            deleting?.join()
             val saved = app.suggestions.read(file)
             if (saved == null) generate(file, present.technical())
             else {
@@ -93,7 +95,7 @@ class SmartController(
         opened = false
         ledger.clear()
         _state.value = SmartState()
-        original?.let { scope.launch { app.suggestions.delete(it) } }
+        original?.let { deleting = scope.launch { app.suggestions.delete(it) } }
     }
 
     private suspend fun generate(file: File, base: EditState) = guarded {

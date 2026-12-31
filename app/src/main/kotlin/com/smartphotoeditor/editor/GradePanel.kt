@@ -125,7 +125,7 @@ fun GradePanel(
 private fun Layers(edit: EditState, grading: GradeController) {
     Column(Modifier.fillMaxWidth().padding(horizontal = Space.s)) {
         LayerSwitch("Corrections", edit.correctionsEnabled, true, grading::setCorrectionsEnabled, Modifier.fillMaxWidth())
-        LayerSwitch("Grade", edit.activeGrade != null, edit.grade != null, grading::setGradeEnabled, Modifier.fillMaxWidth())
+        LayerSwitch("Color look", edit.activeGrade != null, edit.grade != null, grading::setGradeEnabled, Modifier.fillMaxWidth())
     }
 }
 

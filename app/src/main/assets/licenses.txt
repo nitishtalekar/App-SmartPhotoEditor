@@ -1,4 +1,4 @@
-Third-party software included in Photo Editor
+Third-party software included in Curvewise
 
 1. AndroidX and Jetpack Compose libraries (The Android Open Source Project), Kotlin standard
    library and kotlinx libraries (JetBrains), Okio (Square), Guava ListenableFuture (Google),
