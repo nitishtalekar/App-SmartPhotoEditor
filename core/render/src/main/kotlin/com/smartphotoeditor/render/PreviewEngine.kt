@@ -5,6 +5,7 @@ import android.graphics.SurfaceTexture
 import android.opengl.EGLSurface
 import android.opengl.GLES30
 import com.smartphotoeditor.model.Affine
+import com.smartphotoeditor.model.Creative
 import com.smartphotoeditor.model.EditState
 import com.smartphotoeditor.model.PixelSize
 import com.smartphotoeditor.model.ToneBase
@@ -137,7 +138,13 @@ class PreviewEngine : AutoCloseable {
 
         val edited = if (frame.showOriginal) frame.edit.originalForComparison() else frame.edit
         gpu.process(gpu.edited, image, edited, frame.interactive)
-        if (frame.splitX != null) gpu.process(gpu.original, image, frame.before ?: frame.edit.originalForComparison(), false)
+        val editedTexture = gpu.compose(gpu.edited, edited)
+        var originalTexture = editedTexture
+        if (frame.splitX != null) {
+            val before = frame.before ?: frame.edit.originalForComparison()
+            gpu.process(gpu.original, image, before, false)
+            originalTexture = gpu.compose(gpu.original, before)
+        }
 
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         GLES30.glViewport(0, 0, request.viewWidth, request.viewHeight)
@@ -145,11 +152,8 @@ class PreviewEngine : AutoCloseable {
         GLES30.glClearColor(((bg shr 16) and 255) / 255f, ((bg shr 8) and 255) / 255f, (bg and 255) / 255f, 1f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
         gpu.present.use()
-        gpu.present.texture("uEdited", 0, gpu.edited.target.texture)
-        gpu.present.texture(
-            "uOriginal", 1,
-            if (frame.splitX != null) gpu.original.target.texture else gpu.edited.target.texture,
-        )
+        gpu.present.texture("uEdited", 0, editedTexture)
+        gpu.present.texture("uOriginal", 1, originalTexture)
         val d = frame.dest
         gpu.present.vec4("uRect", d.left, d.top, d.width, d.height)
         gpu.present.vec2("uViewSize", request.viewWidth.toFloat(), request.viewHeight.toFloat())
@@ -161,8 +165,22 @@ class PreviewEngine : AutoCloseable {
 
     private class Cached {
         val target = RenderTarget(GLES30.GL_RGBA8)
+        /** What [target] holds: the edit without its creative effect. */
         var edit: EditState? = null
         var longEdge = 0
+
+        /** [target] read back, kept so changing only the effect does not rerun the pipeline. */
+        var finished: Bitmap? = null
+        var creative: Creative? = null
+        var composed = 0
+
+        fun discard() {
+            finished?.recycle()
+            finished = null
+            Gl.deleteTexture(composed)
+            composed = 0
+            creative = null
+        }
     }
 
     private class Gpu {
@@ -182,18 +200,44 @@ class PreviewEngine : AutoCloseable {
             uploaded = image
             edited.edit = null
             original.edit = null
+            edited.discard()
+            original.discard()
+        }
+
+        /** The texture to show for [edit]: the pipeline's output, with its effect drawn on if it has one. */
+        fun compose(cache: Cached, edit: EditState): Int {
+            val creative = edit.creative ?: return cache.target.texture
+            if (cache.composed != 0 && cache.creative == creative) return cache.composed
+            val finished = cache.finished ?: read(cache.target).also { cache.finished = it }
+            val picture = CreativeCompositor.compose(finished, creative)
+            Gl.deleteTexture(cache.composed)
+            cache.composed = Gl.textureFrom(picture)
+            cache.creative = creative
+            picture.recycle()
+            return cache.composed
+        }
+
+        private fun read(target: RenderTarget): Bitmap {
+            target.bind(target.width, target.height)
+            val pixels = Gl.directBuffer(target.width * target.height * 4)
+            GLES30.glReadPixels(0, 0, target.width, target.height, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, pixels)
+            Gl.check("read preview")
+            return Bitmap.createBitmap(target.width, target.height, Bitmap.Config.ARGB_8888)
+                .also { it.copyPixelsFromBuffer(pixels) }
         }
 
         fun process(cache: Cached, image: PreviewImage, edit: EditState, interactive: Boolean) {
             val longEdge = if (interactive) INTERACTIVE_EDGE else FULL_EDGE
+            val pipeline = edit.copy(creative = null)
             // A full-resolution result also satisfies a later interactive request for the same edit.
-            if (cache.edit == edit && cache.longEdge >= longEdge) return
+            if (cache.edit == pipeline && cache.longEdge >= longEdge) return
+            cache.discard()
             val upright = com.smartphotoeditor.model.Geometry.uprightSize(image.rawSize, image.exifOrientation)
             val output = edit.geometry.outputSize(upright).fitLongEdge(longEdge)
             val plan = RenderPlan(edit, image.rawSize, image.exifOrientation, output)
             val source = SourceTexture(texture, Affine.scale(1f / image.rawSize.width, 1f / image.rawSize.height))
             renderer.render(source, plan, TileRect(0, 0, output.width, output.height), cache.target)
-            cache.edit = edit
+            cache.edit = pipeline
             cache.longEdge = longEdge
         }
 
@@ -201,6 +245,8 @@ class PreviewEngine : AutoCloseable {
             egl.makeOffscreenCurrent()
             renderer.release()
             present.release()
+            edited.discard()
+            original.discard()
             edited.target.release()
             original.target.release()
             Gl.deleteTexture(texture)

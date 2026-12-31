@@ -79,7 +79,8 @@ class GradeController(
     /** Renders every look on the photo as it stands. Does nothing if that has not changed. */
     fun refresh() {
         val file = editor.state.value.project?.original ?: return
-        val base = present.copy(grade = null)
+        // Looks are judged on the photo itself, without captions or frames.
+        val base = present.copy(grade = null, creative = null)
         if (rendered == base && _state.value.error == null) return
         rendered = base
         job?.cancel()

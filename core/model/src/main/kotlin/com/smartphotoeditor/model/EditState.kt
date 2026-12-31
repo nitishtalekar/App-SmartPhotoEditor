@@ -20,6 +20,8 @@ data class EditState(
     val correctionsEnabled: Boolean = true,
     /** The creative layer, rendered after corrections. */
     val grade: Grade? = null,
+    /** Captions, frames and film effects, drawn last over the finished picture. */
+    val creative: Creative? = null,
 ) {
     operator fun get(adjustment: Adjustment): Float = adjustments[adjustment] ?: adjustment.neutral
 
@@ -56,10 +58,10 @@ data class EditState(
 
     /** What the renderer applies as corrections: nothing while they are switched off. */
     val corrections: EditState
-        get() = if (correctionsEnabled) copy(grade = null) else EditState(geometry = geometry)
+        get() = if (correctionsEnabled) copy(grade = null, creative = null) else EditState(geometry = geometry)
 
     /** Just the corrections, switched on: what suggestions are made from and compared with. */
-    fun technical(): EditState = copy(grade = null, correctionsEnabled = true)
+    fun technical(): EditState = copy(grade = null, creative = null, correctionsEnabled = true)
 
     /** The grade to render, if one is chosen and switched on. */
     val activeGrade: Grade? get() = grade?.takeIf { it.enabled }

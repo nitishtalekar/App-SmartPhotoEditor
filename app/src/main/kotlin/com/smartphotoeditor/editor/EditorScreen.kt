@@ -87,6 +87,7 @@ fun EditorScreen(model: EditorViewModel, export: ExportViewModel, onBack: () -> 
     val analysis by model.analysis.collectAsStateWithLifecycle()
     val smart by model.smart.state.collectAsStateWithLifecycle()
     val grading by model.grading.state.collectAsStateWithLifecycle()
+    val creative by model.creative.state.collectAsStateWithLifecycle()
     // Null shows the recipe: everything that is on the photo.
     var job by rememberSaveable { mutableStateOf<Section?>(null) }
     var info by rememberSaveable { mutableStateOf(false) }
@@ -210,7 +211,7 @@ fun EditorScreen(model: EditorViewModel, export: ExportViewModel, onBack: () -> 
                                     }
                                     Section.GRADE -> {
                                         // Corrections and framing decide what the looks are rendered from.
-                                        LaunchedEffect(state.history.present.copy(grade = null)) { model.grading.refresh() }
+                                        LaunchedEffect(state.history.present.copy(grade = null, creative = null)) { model.grading.refresh() }
                                         GradePanel(grading, edit, model.grading, curveHeight)
                                     }
                                     Section.EDIT -> when (tool) {
@@ -225,6 +226,10 @@ fun EditorScreen(model: EditorViewModel, export: ExportViewModel, onBack: () -> 
                                         )
                                         Tool.MIX -> MixPanel(edit, model)
                                         Tool.CROP -> CropPanel(edit, upright, model)
+                                    }
+                                    Section.CREATIVE -> {
+                                        LaunchedEffect(state.history.present.copy(creative = null)) { model.creative.refresh() }
+                                        CreativePanel(creative, edit, model.creative)
                                     }
                                     Section.ANALYSE -> Unit
                                 }
@@ -316,7 +321,7 @@ private fun PanelTitle(title: String, action: @Composable () -> Unit) {
     }
 }
 
-/** Where the panel rests. [DOWN] leaves only the three jobs, so the photo has the screen. */
+/** Where the panel rests. [DOWN] leaves only the jobs, so the photo has the screen. */
 private enum class Stop { DOWN, HALF, UP }
 
 private val HandleHeight = 28.dp
@@ -396,7 +401,7 @@ private fun SideHandle(open: Boolean, onToggle: () -> Unit) {
 
 private const val FLICK_SECONDS = 0.15f
 
-/** The three jobs, always in reach under the panel. */
+/** The four jobs, always in reach under the panel. */
 @Composable
 private fun JobBar(selected: Section?, onSelect: (Section) -> Unit) {
     val colors = MaterialTheme.colorScheme
@@ -408,22 +413,24 @@ private fun JobBar(selected: Section?, onSelect: (Section) -> Unit) {
             Section.ENHANCE to AppIcons.Enhance,
             Section.GRADE to AppIcons.Grade,
             Section.EDIT to AppIcons.Edit,
+            Section.CREATIVE to AppIcons.Creative,
         ).forEach { (section, icon) ->
             val active = section == selected
             val fill by animateColorAsState(if (active) colors.primary else colors.surfaceContainerHigh, label = "jobFill")
             val tint = if (active) colors.onPrimary else colors.onSurface
-            Row(
+            // Icon over label, so four jobs fit a narrow screen.
+            Column(
                 Modifier
                     .weight(1f)
                     .height(52.dp)
                     .clip(MaterialTheme.shapes.medium)
                     .background(fill)
                     .selectable(active, role = Role.Tab) { onSelect(section) },
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
             ) {
                 Icon(icon, null, Modifier.size(20.dp), tint = tint)
-                Text(section.label, Modifier.padding(start = Space.s), style = MaterialTheme.typography.labelLarge, color = tint, maxLines = 1)
+                Text(section.label, style = MaterialTheme.typography.labelMedium, color = tint, maxLines = 1)
             }
         }
     }

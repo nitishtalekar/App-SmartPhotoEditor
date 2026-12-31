@@ -123,6 +123,9 @@ private fun recipe(model: EditorViewModel, edit: EditState, smart: SmartState): 
     if (!edit.geometry.isNeutral) {
         add(Applied(AppIcons.Crop, "Crop and rotate", "", Section.EDIT, Tool.CROP) { model.apply { it.resetGeometry() } })
     }
+    edit.creative?.let {
+        add(Applied(AppIcons.Creative, "${it.style.group.label}: ${it.style.label}", "", Section.CREATIVE) { model.creative.clear() })
+    }
 }
 
 /** Everything that is on the photo. An untouched photo is offered its suggestions instead. */

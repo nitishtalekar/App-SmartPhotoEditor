@@ -22,7 +22,7 @@ import kotlinx.coroutines.withContext
 
 /** The three jobs, and the read-only information about the photo that sits apart from them. */
 enum class Section(val label: String) {
-    ENHANCE("Enhance"), GRADE("Color"), ANALYSE("Analyse"), EDIT("Edit")
+    ENHANCE("Enhance"), GRADE("Color"), ANALYSE("Analyse"), EDIT("Edit"), CREATIVE("Creative")
 }
 
 /** The manual tools inside [Section.EDIT]. */
@@ -56,6 +56,7 @@ class EditorViewModel(private val projectId: String, private val app: AppContain
     val engine = PreviewEngine()
     val smart = SmartController(viewModelScope, app, this)
     val grading = GradeController(viewModelScope, app, this)
+    val creative = CreativeController(viewModelScope, app, this)
     private val _analysis = MutableStateFlow<AnalysisState>(AnalysisState.Idle)
     val analysis: StateFlow<AnalysisState> = _analysis.asStateFlow()
     private var proxy: PreviewImage? = null

@@ -55,8 +55,13 @@ class OfflineRenderer(private val tileSize: Int = 1024) {
                             }
                         }
                         bitmap.setHasAlpha(false)
+                        ensureActive()
+                        val finished = edit.creative?.let { creative ->
+                            CreativeCompositor.compose(bitmap, creative).also { bitmap.recycle() }
+                        } ?: bitmap
+                        result = finished
                         complete = true
-                        bitmap
+                        finished
                     } finally {
                         if (!complete) result?.recycle()
                         target.release()

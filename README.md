@@ -12,9 +12,14 @@ grading. Later versions will understand what is in a photo and learn your prefer
 
 **The editor screen** shows the whole photo above a list of what is applied to it: suggestions,
 the color look and manual changes, each with a button to take it off. Suggestions not yet taken
-are listed below. Three buttons open **Enhance**, **Color** and **Edit**. Drag the panel down to give the photo the screen,
+are listed below. Four buttons open **Enhance**, **Color**, **Edit** and **Creative**. Drag the panel down to give the photo the screen,
 or up for a longer list; photo information sits behind its own button.
 
+- **Creative:** captions, posters, prints and film effects. Tap an option to see its styles:
+  Subtitles (classic, yellow, boxed, two speakers, sound cue, big centre), Posters (epic, indie,
+  70s, magazine), Prints (photo booth, film strip, three-shot), Collectibles (stamp, album cover),
+  Light (leak), Film (disposable camera, cyanotype, 3D glasses) and Screens (VHS). One effect at a
+  time; its words and strength can be changed, and it is undoable like any other edit.
 - **Color:** suggested grades computed from each photo's own tones and colours, plus 20
   hand-written looks to browse, each fitted to the photo. Any of them can be set from 0 to 150% and customised with colour wheels, curves, selective
   HSL and finishing controls. Customised
@@ -146,6 +151,8 @@ switching the grade off leaves the corrected photo. Neither discards any setting
 5. **Grade:** the style's 3D lookup table, mixed in by intensity
 6. **Finish:** fade → vignette → grain (the grade's own vignette and grain are added to the manual
    ones here)
+7. **Creative effect:** `CreativeCompositor` draws it on the finished bitmap, keeping its size.
+   It runs on the CPU, after the GL passes, and is shared by preview, export and thumbnails
 
 **Preview** renders a proxy (long edge ≤ 2048) at 1280 px while a control is being dragged and
 2048 px on release. Only the newest requested frame is rendered.
@@ -436,6 +443,9 @@ adaptation in `GradeAdapter`, a slider in `GradePanel`, and a test in `GradeTest
 A new measurement needs: a field in `ImageProfile.kt`, its computation in `core/analysis`, a test on
 a synthetic image, and a higher `ImageProfile.VERSION`.
 
+A new creative style needs: a `CreativeStyle` entry in `core/model` (with its group and text
+fields), its drawing in `CreativeCompositor`, and `CreativeRenderTest` covers it from the enum.
+
 A new adjustment needs: an `Adjustment` entry, a uniform in `EditRenderer`, its maths in
 `Shaders`, and a test in `RenderTest`. The UI control appears from the enum.
 
@@ -462,6 +472,8 @@ bundled fonts, images or LUTs.
 
 ## Known limitations
 
+- Creative effects use the phone's own fonts, so lettering can differ a little between devices.
+- A full-resolution export with a creative effect needs a second bitmap of the same size.
 - Grading looks were checked on an emulator against twelve landscape and abstract stock images. No
   camera photos and no portraits, so skin handling is tested only numerically.
 - Skin is recognised by colour alone, so warm sand, wood or sunset sky can be treated as skin.

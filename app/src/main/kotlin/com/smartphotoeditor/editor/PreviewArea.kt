@@ -76,7 +76,8 @@ fun PreviewArea(
     var holding by remember { mutableStateOf(false) }
     var split by remember { mutableFloatStateOf(0.5f) }
 
-    val shown = if (cropping) edit.copy(geometry = edit.geometry.copy(crop = NormRect())) else edit
+    // Cropping works on the photo itself, so frames and captions step aside.
+    val shown = if (cropping) edit.copy(geometry = edit.geometry.copy(crop = NormRect()), creative = null) else edit
     val imageSize = shown.geometry.outputSize(upright)
     LaunchedEffect(cropping, imageSize) { viewport.reset() }
 
